@@ -12,3 +12,29 @@ test('driver role and operational grants can be combined',()=>{const a=account([
 test('account manager exclusive and unknown privileges denied',()=>{assert(p.can(account(['GESTOR_SISTEMA']),'accounts.manage'));assert(!p.can(account(['P3','GESTAO']),'accounts.manage'));assert(!p.can(account(['GESTOR_SISTEMA']),'rco.write',own));assert(!p.can(account(['P3']),'unlisted',own));});
 test('deny pending, denied, disabled, excluded and forced initial password change',()=>{for(const status of ['PENDENTE','NEGADO','DESATIVADO','EXCLUIDO'])assert(!p.can(account(['GESTOR_SISTEMA'],{status}),'accounts.manage'));assert(!p.can(account(['P3'],{mustChangePassword:true}),'rco.write',own));assert(!p.can(account(['P3'],{mustChangePassword:undefined}),'rco.write',own));});
 test('author snapshot excludes DOB, roles and credentials',()=>{const a=account(['P3'],{passwordHash:'synthetic'});assert.deepEqual(p.authorSnapshot(a),{matricula:user.matricula,nomeCompleto:user.nomeCompleto,nomeGuerra:user.nomeGuerra,...scope});assert.throws(()=>p.authorSnapshot({...a,status:'PENDENTE'}));});
+
+test('operational and driver writes require own report in a granted scope',()=>{
+ const a=account(['OPERACIONAL','MOTORISTA']);
+ for(const permission of ['operacao.write','cirvc.write','traslado.write','checklist.write']){
+  assert(p.can(a,permission,own));
+  assert(!p.can(a,permission,{...own,autorMatricula:'7654321'}));
+  assert(!p.can(a,permission,scope));
+  assert(!p.can(a,permission,{...own,subunidade:'OUTRA'}));
+ }
+});
+test('snapshot requires granted scope and valid approved identity',()=>{
+ const other={unidade:scope.unidade,subunidade:'OUTRA'};
+ for(const a of [account(['P3'],{escopos:[]}),account(['P3'],{escopos:[other]}),account(['INVALIDA']),account(['P3'],{nomeCompleto:' '}),account(['P3'],{mustChangePassword:true})]) assert.throws(()=>p.authorSnapshot(a),/AUTOR_NAO_AUTORIZADO/);
+ assert.throws(()=>p.authorSnapshot(account(['P3']),other),/AUTOR_NAO_AUTORIZADO/);
+ assert.deepEqual(p.authorSnapshot(account(['P3'],{escopos:[scope,other]}),other),{matricula:user.matricula,nomeCompleto:user.nomeCompleto,nomeGuerra:user.nomeGuerra,...other});
+});
+test('review and consolidation may address other authors only within granted scope',()=>{
+ const other={...own,autorMatricula:'7654321'};
+ for(const role of ['COORDENADOR','P3']){
+  const a=account([role]);
+  for(const perm of ['rco.consolidate','rsd.review','contingencia.review']){
+   assert(p.can(a,perm,other));assert(!p.can(a,perm,{...other,subunidade:'OUTRA'}));
+  }
+  assert(!p.can(a,'rsd.write',other));
+ }
+});

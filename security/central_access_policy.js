@@ -12,6 +12,7 @@ const GRANTS=Object.freeze({
   GESTOR_SISTEMA:['accounts.manage']
 });
 const BASE=Object.freeze(['bo.write','rsd.write','rsd.read-own','contingencia.submit-own']);
+const OWN_ONLY=Object.freeze([...BASE,'operacao.write','cirvc.write','traslado.write','checklist.write']);
 function validMatricula(v){return typeof v==='string'&&/^[0-9]{7}$/.test(v);}
 function validBirth(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v&&d.getUTCFullYear()>=1900&&d<=new Date();}
 function validateRegistration(input, catalog){
@@ -28,16 +29,18 @@ function validateRegistration(input, catalog){
 }
 function validScope(s){return !!s&&typeof s.unidade==='string'&&s.unidade.length>0&&typeof s.subunidade==='string'&&s.subunidade.length>0;}
 function hasScope(account,resource){return validScope(resource)&&Array.isArray(account.escopos)&&account.escopos.some(s=>validScope(s)&&s.unidade===resource.unidade&&s.subunidade===resource.subunidade);}
+function eligible(account){return !!account&&validMatricula(account.matricula)&&account.status==='APROVADO'&&account.mustChangePassword===false&&Array.isArray(account.funcoes)&&account.funcoes.every(r=>ROLES.includes(r));}
 function can(account,permission,resource){
- if(!account||!validMatricula(account.matricula)||account.status!=='APROVADO'||account.mustChangePassword!==false||!Array.isArray(account.funcoes)||account.funcoes.some(r=>!ROLES.includes(r)))return false;
+ if(!eligible(account))return false;
  if(permission==='accounts.manage')return account.funcoes.includes('GESTOR_SISTEMA');
  const allowed=BASE.includes(permission)||account.funcoes.some(r=>r!=='GESTOR_SISTEMA'&&GRANTS[r].includes(permission));
  if(!allowed||!hasScope(account,resource))return false;
- if(BASE.includes(permission))return resource.autorMatricula===account.matricula;
+ if(OWN_ONLY.includes(permission))return resource.autorMatricula===account.matricula;
  return true;
 }
-function authorSnapshot(account){
- if(!account||account.status!=='APROVADO'||account.mustChangePassword!==false||!validMatricula(account.matricula)||!validScope(account)||!account.nomeCompleto||!account.nomeGuerra)throw Error('AUTOR_NAO_AUTORIZADO');
- return {matricula:account.matricula,nomeCompleto:account.nomeCompleto,nomeGuerra:account.nomeGuerra,unidade:account.unidade,subunidade:account.subunidade};
+function authorSnapshot(account,scope=account){
+ const validName=v=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=160;
+ if(!eligible(account)||!hasScope(account,scope)||!validName(account.nomeCompleto)||!validName(account.nomeGuerra))throw Error('AUTOR_NAO_AUTORIZADO');
+ return {matricula:account.matricula,nomeCompleto:account.nomeCompleto,nomeGuerra:account.nomeGuerra,unidade:scope.unidade,subunidade:scope.subunidade};
 }
 module.exports={ROLES,STATUS,validMatricula,validateRegistration,can,authorSnapshot};
