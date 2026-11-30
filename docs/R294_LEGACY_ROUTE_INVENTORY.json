@@ -1,0 +1,1121 @@
+{
+  "schema": 1,
+  "warning": "Legacy inventory is not authorization. Every route remains pending migration.",
+  "get": [
+    {
+      "method": "GET",
+      "action": "version",
+      "dispatchIndex": 0,
+      "legacyGuard": "PUBLIC_VERSION",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "access-open-services",
+      "dispatchIndex": 1,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "access-check",
+      "dispatchIndex": 2,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "cadastros",
+      "dispatchIndex": 3,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "guarnicao-next",
+      "dispatchIndex": 4,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rsd-list",
+      "dispatchIndex": 5,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rsd-active",
+      "dispatchIndex": 6,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rsd-get",
+      "dispatchIndex": 7,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "passagens-pendentes",
+      "dispatchIndex": 8,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "operation-list",
+      "dispatchIndex": 9,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "service-event-list",
+      "dispatchIndex": 10,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rco-draft-list",
+      "dispatchIndex": 11,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rco-draft-get",
+      "dispatchIndex": 12,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "reboque-list",
+      "dispatchIndex": 13,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "reboque-get",
+      "dispatchIndex": 14,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "cirvc-list",
+      "dispatchIndex": 15,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "cirvc-pending",
+      "dispatchIndex": 16,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "cirvc-transport-list",
+      "dispatchIndex": 17,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "cirvc-transport-get",
+      "dispatchIndex": 18,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "p3-query",
+      "dispatchIndex": 19,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "p3-analysis",
+      "dispatchIndex": 20,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "p3-analysis-compare",
+      "dispatchIndex": 21,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "p3-config",
+      "dispatchIndex": 22,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "motomecanizacao-list",
+      "dispatchIndex": 23,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "checklist-list",
+      "dispatchIndex": 24,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "master-overview",
+      "dispatchIndex": 25,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "sistema-feedback-list",
+      "dispatchIndex": 26,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "sistema-auth",
+      "dispatchIndex": 27,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rco-retification-list",
+      "dispatchIndex": 28,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rco-draft-dedupe-diagnose",
+      "dispatchIndex": 29,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "rsd-service-dedupe-diagnose",
+      "dispatchIndex": 30,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "audit-rco-quoted-iso-dates-ro",
+      "dispatchIndex": 31,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "GET",
+      "action": "master-cadastros",
+      "dispatchIndex": 32,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    }
+  ],
+  "post": [
+    {
+      "method": "POST",
+      "action": "operation-upsert",
+      "dispatchIndex": 0,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "service-event-upsert",
+      "dispatchIndex": 1,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-start",
+      "dispatchIndex": 2,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-militar-validar",
+      "dispatchIndex": 3,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-draft-sync",
+      "dispatchIndex": 4,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-claim",
+      "dispatchIndex": 5,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-upsert",
+      "dispatchIndex": 6,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-force-finalize",
+      "dispatchIndex": 7,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-mark-included",
+      "dispatchIndex": 8,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagem-publicar",
+      "dispatchIndex": 9,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagem-receber",
+      "dispatchIndex": 10,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagem-cancelar",
+      "dispatchIndex": 11,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagem-retificar",
+      "dispatchIndex": 12,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagem-anular",
+      "dispatchIndex": 13,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-review",
+      "dispatchIndex": 14,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-cancel",
+      "dispatchIndex": 15,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central",
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "comando-rsd-patch",
+      "dispatchIndex": 16,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "sistema-rsd-patch",
+      "dispatchIndex": 16,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "sistema-feedback-enviar",
+      "dispatchIndex": 17,
+      "legacyGuard": "DELEGATED_OR_UNCLASSIFIED",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "sistema-feedback-list",
+      "dispatchIndex": 18,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-responsavel-validar",
+      "dispatchIndex": 19,
+      "legacyGuard": "DELEGATED_OR_UNCLASSIFIED",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "reboque-draft-upsert",
+      "dispatchIndex": 20,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "reboque-finalize",
+      "dispatchIndex": 21,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-register",
+      "dispatchIndex": 22,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-transport-create",
+      "dispatchIndex": 23,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-transport-finalize",
+      "dispatchIndex": 24,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "checklist-upsert",
+      "dispatchIndex": 25,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "central"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "motomecanizacao-update",
+      "dispatchIndex": 26,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cadastro-upsert",
+      "dispatchIndex": 27,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "p3-config-set",
+      "dispatchIndex": 28,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-upsert",
+      "dispatchIndex": 29,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-start-or-continue",
+      "dispatchIndex": 30,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-claim",
+      "dispatchIndex": 31,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-retification-request",
+      "dispatchIndex": 32,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "rco"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-retification-decide",
+      "dispatchIndex": 33,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-dedupe-sanitize",
+      "dispatchIndex": 34,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-service-dedupe-sanitize",
+      "dispatchIndex": 35,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-retification-open",
+      "dispatchIndex": 36,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "comando"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-upsert",
+      "dispatchIndex": 37,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-consolidate-final",
+      "dispatchIndex": 38,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-mark-pdf",
+      "dispatchIndex": 39,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-encerrar",
+      "dispatchIndex": 40,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "coord"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-login",
+      "dispatchIndex": 41,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-logout",
+      "dispatchIndex": 42,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rsd-create",
+      "dispatchIndex": 43,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rsd-unlock",
+      "dispatchIndex": 44,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rsd-cancel",
+      "dispatchIndex": 45,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rsd-reassign",
+      "dispatchIndex": 46,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rco-unlock",
+      "dispatchIndex": 47,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rco-cancel",
+      "dispatchIndex": 48,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-rco-reassign",
+      "dispatchIndex": 49,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-passagem-cancel",
+      "dispatchIndex": 50,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-passagem-anular",
+      "dispatchIndex": 51,
+      "legacyGuard": "TOKEN_CHECK_PRESENT",
+      "legacyKinds": [
+        "master-session"
+      ],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "access-open-services",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "access-check",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cadastros",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "guarnicao-next",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-active",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-get",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "passagens-pendentes",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "operation-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "service-event-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-get",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "reboque-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "reboque-get",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-pending",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-transport-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "cirvc-transport-get",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "p3-query",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "p3-analysis",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "p3-analysis-compare",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "p3-config",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "motomecanizacao-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "checklist-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-overview",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "master-cadastros",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "sistema-feedback-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "sistema-auth",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-retification-list",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rco-draft-dedupe-diagnose",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "rsd-service-dedupe-diagnose",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "audit-rco-quoted-iso-dates-ro",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    },
+    {
+      "method": "POST",
+      "action": "version",
+      "dispatchIndex": 52,
+      "legacyGuard": "GET_ALIAS",
+      "legacyKinds": [],
+      "migration": "PENDING"
+    }
+  ],
+  "duplicates": [
+    {
+      "method": "POST",
+      "action": "sistema-feedback-list",
+      "dispatchIndex": 52
+    }
+  ]
+}
