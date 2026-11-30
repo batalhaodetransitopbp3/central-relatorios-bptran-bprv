@@ -1,18 +1,19 @@
 'use strict';
 // R294: policy core only. No session authentication or production integration.
 // Trusted account and resource objects must be resolved on the server.
-const ROLES=Object.freeze(['OPERACIONAL','MOTORISTA','COORDENADOR','P3','GESTAO','GESTOR_SISTEMA']);
+const ROLES=Object.freeze(['OPERACIONAL','MOTORISTA','COORDENADOR','P3','GESTAO','GESTOR_SISTEMA','MOTOMECANIZACAO']);
 const STATUS=Object.freeze(['PENDENTE','APROVADO','NEGADO','DESATIVADO','EXCLUIDO']);
 const GRANTS=Object.freeze({
   OPERACIONAL:['operacao.write','cirvc.write','traslado.write'],
-  MOTORISTA:['checklist.write'],
+  MOTORISTA:['checklist.write','fleet.read','fleet.register','fleet.maintenance.submit'],
+  MOTOMECANIZACAO:['fleet.read','fleet.manage','fleet.maintenance.submit','fleet.maintenance.confirm','fleet.pending.resolve','fleet.photo.remove'],
   COORDENADOR:['rco.read','rco.write','rco.consolidate','rsd.review','contingencia.review'],
   P3:['rco.read','rco.write','rco.consolidate','rsd.review','p3.read','p3.write','contingencia.review'],
   GESTAO:['gestao.read','gestao.write'],
-  GESTOR_SISTEMA:['accounts.manage']
+  GESTOR_SISTEMA:['accounts.manage','fleet.pre_register']
 });
 const BASE=Object.freeze(['bo.write','rsd.write','rsd.read-own','contingencia.submit-own']);
-const OWN_ONLY=Object.freeze([...BASE,'operacao.write','cirvc.write','traslado.write','checklist.write']);
+const OWN_ONLY=Object.freeze([...BASE,'operacao.write','cirvc.write','traslado.write','checklist.write','fleet.maintenance.submit']);
 function validMatricula(v){return typeof v==='string'&&/^[0-9]{7}$/.test(v);}
 function validBirth(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v&&d.getUTCFullYear()>=1900&&d<=new Date();}
 function validateRegistration(input, catalog){
@@ -33,7 +34,7 @@ function eligible(account){return !!account&&validMatricula(account.matricula)&&
 function can(account,permission,resource){
  if(!eligible(account))return false;
  if(permission==='accounts.manage')return account.funcoes.includes('GESTOR_SISTEMA');
- const allowed=BASE.includes(permission)||account.funcoes.some(r=>r!=='GESTOR_SISTEMA'&&GRANTS[r].includes(permission));
+ const allowed=BASE.includes(permission)||account.funcoes.some(r=>GRANTS[r].includes(permission));
  if(!allowed||!hasScope(account,resource))return false;
  if(OWN_ONLY.includes(permission))return resource.autorMatricula===account.matricula;
  return true;

@@ -38,3 +38,18 @@ test('review and consolidation may address other authors only within granted sco
   assert(!p.can(a,'rsd.write',other));
  }
 });
+
+test('fleet permissions require approved explicit roles and granted scope',()=>{
+ const driver=account(['MOTORISTA']),mechanic=account(['MOTOMECANIZACAO']),admin=account(['GESTOR_SISTEMA']);
+ for(const perm of ['fleet.manage','fleet.maintenance.confirm','fleet.pending.resolve','fleet.photo.remove']){
+  assert(p.can(mechanic,perm,scope));
+  assert(!p.can(mechanic,perm,{...scope,subunidade:'OUTRA'}));
+  for(const a of [driver,admin,account(['P3','GESTAO','COORDENADOR']),account(['MOTOMECANIZACAO'],{status:'PENDENTE'})])assert(!p.can(a,perm,scope));
+ }
+ for(const perm of ['fleet.read','fleet.register'])assert(p.can(driver,perm,scope));
+ assert(p.can(admin,'fleet.pre_register',scope));assert(!p.can(admin,'fleet.pre_register',{...scope,subunidade:'OUTRA'}));
+ assert(!p.can(driver,'fleet.pre_register',scope));assert(!p.can(mechanic,'accounts.manage'));
+ for(const a of [driver,mechanic]){assert(p.can(a,'fleet.maintenance.submit',own));assert(!p.can(a,'fleet.maintenance.submit',{...own,autorMatricula:'7654321'}));}
+ const registration=p.validateRegistration({...user,funcoes:['MOTOMECANIZACAO']},[scope]);
+ assert.deepEqual(registration.funcoes,[]);assert.deepEqual(registration.funcoesSolicitadas,['MOTOMECANIZACAO']);assert(!p.can(registration,'fleet.manage',scope));
+});
