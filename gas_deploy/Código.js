@@ -5266,11 +5266,26 @@ function rcoIndexUpsert_(idx,key,obj){
 function rcoIndexFlush_(idx,perf){
   if(!idx)return;
   var h=idx.headers,sheet=idx.sheet,keys=Object.keys(idx.pendingUpserts||{});
+  // R294 candidate: group only adjacent dirty rows with identical clock-format masks.
+  // Never fill gaps or change text formatting of otherwise untouched cells.
+  var dirty=[],clockCols=[];
+  for(var c=0;c<h.length;c++)if(sheetColumnTemporalKind_(h[c])==='time')clockCols.push(c);
   for(var i=0;i<keys.length;i++){
     var obj=idx.pendingUpserts[keys[i]];if(!obj||!obj._row)continue;
-    var matrix=[rowFor_(h,obj)];
-    primeClockTextColumns_(sheet,h,obj._row,1,matrix);
-    sheet.getRange(obj._row,1,1,h.length).setValues(matrix);
+    var vals=rowFor_(h,obj),mask=clockCols.map(function(col){
+      var v=vals[col];return v!==''&&v!=null&&isClockText_(v)?'1':'0';
+    }).join('');
+    dirty.push({row:obj._row,vals:vals,mask:mask});
+  }
+  dirty.sort(function(a,b){return a.row-b.row;});
+  for(var d=1;d<dirty.length;d++)if(dirty[d].row===dirty[d-1].row)throw new Error('RCO_INDEX_DUPLICATE_ROW');
+  for(var j=0;j<dirty.length;){
+    var startRow=dirty[j].row,group=[dirty[j].vals],formatMask=dirty[j].mask;j++;
+    while(j<dirty.length&&group.length<200&&dirty[j].row===startRow+group.length&&dirty[j].mask===formatMask){
+      group.push(dirty[j].vals);j++;
+    }
+    primeClockTextColumns_(sheet,h,startRow,group.length,group);
+    sheet.getRange(startRow,1,group.length,h.length).setValues(group);
     if(perf)perf.trackedSheetWrites++;
   }
   idx.pendingUpserts={};
