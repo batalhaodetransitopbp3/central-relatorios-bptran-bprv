@@ -1855,6 +1855,17 @@ function rsdAssertNewCommanderIdentity_(r){
   r.guarnicao=g;r.matriculaResponsavel=mat;
   return {matricula:mat,nome:nome,postoGrad:posto};
 }
+function rsdCanonicalPassageForExisting_(r,old){
+  if(!old||!r)return r;
+  r.servico=r.servico||{};
+  [['rsdAnteriorId','RSD_ANTERIOR_ID'],['passagemOrigemId','PASSAGEM_ORIGEM_ID']].forEach(function(pair){
+    var key=pair[0],expected=String(old[pair[1]]||''),top=String(r[key]||''),nested=String(r.servico[key]||'');
+    if((top&&top!==expected)||(nested&&nested!==expected))
+      throw new Error('RSD_PASSAGEM_IDENTITY_CONFLICT: A origem da passagem nao pode ser alterada. Recarregue o servico.');
+    r[key]=expected;r.servico[key]=expected;
+  });
+  return r;
+}
 function rsdDraftObject_(r,old,deviceId) {
   // Ordem obrigatória (RSD existente): VALIDATE → CANONICALIZE → SERIALIZE → PERSIST.
   // Nenhum persist/stringify antes de resolver identidade estrutural.
@@ -1878,6 +1889,7 @@ function rsdDraftObject_(r,old,deviceId) {
     }
     batt=idnDraft.batalhao;comp=idnDraft.companhia;dataServico=idnDraft.dataServico;
     r=rsdApplyCanonicalIdentityToPayload_(r,idnDraft);
+    r=rsdCanonicalPassageForExisting_(r,old);
   }else{
     var uNew=r.unidade||{};
     batt=normBattalion_(uNew.batalhao||uNew.batalhaoSigla||'BPTran');
@@ -1913,7 +1925,7 @@ function rsdDraftObject_(r,old,deviceId) {
   if(!unitParity2.ok){
     throw new Error('LINE_PAYLOAD_DIVERGENCE: A sincronização foi recusada porque linha e payload divergem na identidade estrutural.');
   }
-  return rowObj;
+  return rsdCopyContinuity_(rowObj,old);
 }
 function rsdStoredOperationalYmd_(dataServico, iniciadoEm){
   var resolved=resolveExistingOperationalDate_(dataServico, iniciadoEm, '');
@@ -2081,7 +2093,7 @@ function rsdStart_(payload) {
   rsdAssertCommanderImmutable_(r,old);
   r=rsdApplyLockedCommanderToPayload_(r,old)||r;
   g0=r.guarnicao||g0;r.guarnicao=g0;
-  assertLease_(old,deviceId,!!payload.forceTakeover);
+  rsdAssertContinuityDevice_(old,deviceId,!!payload.forceTakeover);
   if(old)r=rsdGuardExistingDraft_(r,old,payload)||r;
   var obj=rsdDraftObject_(r,old,deviceId);
   upsert_(s,'REPORT_ID',reportId,obj);syncRsdVehicles_(r,reportId);
@@ -2120,7 +2132,7 @@ function rsdDraftSync_(payload){
   if(['EM_SERVICO','RETIFICACAO_SOLICITADA'].indexOf(String(old.STATUS))<0)throw new Error('Este RSD não está disponível para edição.');
   rsdAssertCommanderImmutable_(r,old);
   r=rsdApplyLockedCommanderToPayload_(r,old)||r;
-  assertLease_(old,deviceId,!!payload.forceTakeover);
+  rsdAssertContinuityDevice_(old,deviceId,!!payload.forceTakeover);
   r=rsdGuardExistingDraft_(r,old,payload)||r;
   // saveJsonPayload_ permanece DENTRO do lock para manter coerência PAYLOAD_FILE/PAYLOAD_JSON/linha.
   var obj=rsdDraftObject_(r,old,deviceId);obj.STATUS=String(old.STATUS)==='RETIFICACAO_SOLICITADA'?'RETIFICACAO_SOLICITADA':'EM_SERVICO';
@@ -2150,19 +2162,60 @@ function rsdOwnerMat_(row){
     return normMat_(g.matricula||p.matriculaResponsavel||'');
   }catch(_){return ''}
 }
+function rsdContinuityActor_(row,payload){
+  var owner=rsdOwnerMat_(row),actor=normMat_(payload.autorMatricula||'');
+  if(!owner||!actor)throw new Error('RSD_CONTINUITY_ID_REQUIRED: Informe a matricula e selecione novamente o servico.');
+  if(owner===actor)return {matricula:owner,nome:String(row.RESPONSAVEL_NOME||''),exceptional:false};
+  if(payload.confirmarContinuidadeExcepcional!==true)
+    throw new Error('RSD_CONTINUITY_CONFIRM_REQUIRED: Confirme a continuidade excepcional ou informe outra matricula.');
+  if(String(row.STATUS)!=='EM_SERVICO')throw new Error('Continuidade excepcional somente para servico em andamento. Solicite ao Coordenador para retificacao.');
+  if(normMat_(payload.responsavelAnteriorMatricula||'')!==owner)
+    throw new Error('RSD_CONTINUITY_STALE_OWNER: O responsavel mudou. Atualize a lista de servicos.');
+  if(!/^\d{3}\.\d{3}-\d$/.test(actor))throw new Error('Matricula invalida.');
+  var matches=(cadastroSearch_({tipo:'militar',q:actor}).items||[]).filter(function(m){return normMat_(m.MATRICULA)===actor;});
+  if(matches.length!==1)throw new Error('Matricula nao localizada de forma inequivoca no Cadastro Mestre. Solicite ao Coordenador.');
+  var m=matches[0],b=normBattalion_(row.BATALHAO),mb=normBattalion_(m.BATALHAO);
+  if(String(m.SITUACAO||'').trim().toUpperCase()!=='ATIVO'||!String(m.NOME||'').trim()||!String(m.BATALHAO||'').trim()||!String(m.COMPANHIA||'').trim()||!b||mb!==b||!normCompany_(b,row.COMPANHIA)||normCompany_(mb,m.COMPANHIA)!==normCompany_(b,row.COMPANHIA))
+    throw new Error('Militar nao ativo ou fora da companhia do servico. Solicite ao Coordenador.');
+  return {matricula:actor,nome:String(m.NOME),exceptional:true};
+}
+function rsdCopyContinuity_(obj,old){
+  ['CONTINUIDADE_EDITOR_MATRICULA','CONTINUIDADE_EDITOR_NOME','CONTINUIDADE_EDITOR_EM'].forEach(function(k){if(old&&old[k])obj[k]=old[k];});
+  return obj;
+}
+function rsdAssertContinuityDevice_(row,deviceId,force){
+  if(row&&row.CONTINUIDADE_EDITOR_MATRICULA&&String(row.EDIT_DEVICE_ID||'')!==String(deviceId||''))
+    throw new Error('RSD_CONTINUITY_DEVICE_CHANGED: Este servico foi assumido em outro aparelho. Reabra pela opcao Continuar servico.');
+  assertLease_(row,deviceId,force);
+}
 function rsdClaim_(payload){
-  var reportId=String(payload.reportId||''),deviceId=String(payload.deviceId||'');if(!reportId||!deviceId)throw new Error('Identificação de continuidade incompleta.');
-  var s=sheet_(P3_SHEET_ID,'RSD'),row=findOne_(s,'REPORT_ID',reportId);if(!row)throw new Error('RSD em andamento não localizado.');
-  if(['EM_SERVICO','RETIFICACAO_SOLICITADA'].indexOf(String(row.STATUS))<0)throw new Error('Este RSD não está disponível para continuidade.');
-  var autorMat=normMat_(payload.autorMatricula||'');
-  if(autorMat){
-    var ownerMat=rsdOwnerMat_(row);
-    if(!ownerMat||ownerMat!==autorMat)throw new Error('Este serviço está vinculado a outro comandante. Confira a matrícula ou utilize a passagem de serviço.');
-  }
-  assertLease_(row,deviceId,!!payload.forceTakeover);row.EDIT_DEVICE_ID=deviceId;row.EDIT_LEASE_UNTIL=isoAfterMinutes_(3);row.SINCRONIZADO_EM=nowIso_();upsert_(s,'REPORT_ID',reportId,row);
-  audit_('RSD',reportId,Number(row.VERSAO||1),'ACESSO_CONTINUIDADE',row.RESPONSAVEL_MATRICULA||autorMat,row.RESPONSAVEL_NOME||'',row.BATALHAO,row.COMPANHIA,{deviceId:deviceId,forceTakeover:!!payload.forceTakeover,autorMatricula:autorMat});
-  var p=rsdGet_(reportId);p.versao=Number(row.VERSAO||1);p.serviceId=row.SERVICE_ID||p.serviceId||'';p.segmento=Number(row.SEGMENTO||p.segmento||1);
-  return {ok:true,message:String(row.STATUS)==='RETIFICACAO_SOLICITADA'?'Relatório devolvido carregado para retificação.':'Serviço assumido neste aparelho.',rsd:p,meta:{reportId:reportId,serviceId:row.SERVICE_ID||'',segmento:Number(row.SEGMENTO||1),draftRevision:Number(row.DRAFT_REVISION||0)}};
+  payload=payload||{};
+  var reportId=String(payload.reportId||''),deviceId=String(payload.deviceId||'');if(!reportId||!deviceId)throw new Error('Identificacao de continuidade incompleta.');
+  var lock=LockService.getScriptLock();lock.waitLock(15000);
+  try{
+    var s=sheet_(P3_SHEET_ID,'RSD'),row=findOne_(s,'REPORT_ID',reportId);if(!row)throw new Error('RSD em andamento nao localizado.');
+    if(['EM_SERVICO','RETIFICACAO_SOLICITADA'].indexOf(String(row.STATUS))<0)throw new Error('Este RSD nao esta disponivel para continuidade.');
+    var actor=rsdContinuityActor_(row,payload);
+    // A hydration-only resume on the same device must not silently replace the previously declared editor by the header owner.
+    if(!actor.exceptional&&payload.confirmarIdentificacaoContinuidade!==true&&String(row.EDIT_DEVICE_ID||'')===deviceId&&row.CONTINUIDADE_EDITOR_MATRICULA&&String(row.CONTINUIDADE_EDITOR_MATRICULA)!==actor.matricula){
+      actor=rsdContinuityActor_(row,{autorMatricula:row.CONTINUIDADE_EDITOR_MATRICULA,responsavelAnteriorMatricula:rsdOwnerMat_(row),confirmarContinuidadeExcepcional:true});
+    }
+    assertLease_(row,deviceId,!!payload.forceTakeover);
+    var p=rsdGet_(reportId),priorEditor=String(row.CONTINUIDADE_EDITOR_MATRICULA||rsdOwnerMat_(row));
+    var changed=String(row.EDIT_DEVICE_ID||'')!==deviceId||priorEditor!==actor.matricula;
+    var at=nowIso_();
+    if(actor.exceptional||row.CONTINUIDADE_EDITOR_MATRICULA){
+      ensureHeaders_(s,['CONTINUIDADE_EDITOR_MATRICULA','CONTINUIDADE_EDITOR_NOME','CONTINUIDADE_EDITOR_EM']);
+      row.CONTINUIDADE_EDITOR_MATRICULA=actor.matricula;row.CONTINUIDADE_EDITOR_NOME=actor.nome;row.CONTINUIDADE_EDITOR_EM=at;
+      if(changed)row.DRAFT_REVISION=Number(row.DRAFT_REVISION||0)+1;
+    }
+    row.EDIT_DEVICE_ID=deviceId;row.EDIT_LEASE_UNTIL=isoAfterMinutes_(3);row.SINCRONIZADO_EM=at;
+    audit_('RSD',reportId,Number(row.DRAFT_REVISION||0),actor.exceptional?'CONTINUIDADE_EXCEPCIONAL_SOLICITADA':'ACESSO_CONTINUIDADE',actor.matricula,actor.nome,row.BATALHAO,row.COMPANHIA,{deviceId:deviceId,forceTakeover:!!payload.forceTakeover,autorMatricula:actor.matricula,responsavelOriginal:rsdOwnerMat_(row),editorAnterior:priorEditor,motivo:actor.exceptional?'CONTINUIDADE_SEM_PASSAGEM_FORMAL':'CONTINUIDADE_REGULAR'});
+    upsert_(s,'REPORT_ID',reportId,row);
+    p.versao=Number(row.VERSAO||1);p.serviceId=row.SERVICE_ID||p.serviceId||'';p.segmento=Number(row.SEGMENTO||1);p.draftRevision=Number(row.DRAFT_REVISION||0);
+    p.continuidadeEdicao={matricula:actor.matricula,nome:actor.nome,excepcional:actor.exceptional,em:at};
+    return {ok:true,message:actor.exceptional?'Continuidade excepcional registrada para '+actor.nome+'. O responsavel original permanece no cabecalho.':(String(row.STATUS)==='RETIFICACAO_SOLICITADA'?'Relatorio devolvido carregado para retificacao.':'Servico assumido neste aparelho.'),rsd:p,meta:{reportId:reportId,serviceId:row.SERVICE_ID||'',segmento:Number(row.SEGMENTO||1),draftRevision:Number(row.DRAFT_REVISION||0)}};
+  }finally{lock.releaseLock();}
 }
 function rsdUpsert_(payload) {
   var r=payload.rsd||payload||{},reportId=String(r.reportId||''),deviceId=String(payload.deviceId||r.deviceId||'');
@@ -2181,7 +2234,7 @@ function rsdUpsert_(payload) {
   if(['EM_SERVICO','RETIFICACAO_SOLICITADA'].indexOf(String(old.STATUS))<0)throw new Error('Este RSD já não está disponível para finalização. Situação atual: '+String(old.STATUS||'').replace(/_/g,' ')+'. Consulte a devolutiva do Coordenador antes de qualquer nova ação.');
   rsdAssertCommanderImmutable_(r,old);
   r=rsdApplyLockedCommanderToPayload_(r,old)||r;
-  assertLease_(old,deviceId,!!payload.forceTakeover);
+  rsdAssertContinuityDevice_(old,deviceId,!!payload.forceTakeover);
   r=rsdGuardExistingDraft_(r,old,payload)||r;
   var wasReturned=String(old.STATUS)==='RETIFICACAO_SOLICITADA',version=Math.max(Number(r.versao||r.version||0),Number(old.VERSAO||0)+1);
   var g=r.guarnicao||{},lockedCmd=rsdLockedCommander_(old);
@@ -2194,6 +2247,7 @@ function rsdUpsert_(payload) {
   }
   var batt=idn.batalhao,comp=idn.companhia,dataFinal=idn.dataServico;
   r=rsdApplyCanonicalIdentityToPayload_(r,idn);
+  r=rsdCanonicalPassageForExisting_(r,old);
   // Paridade PRÉ-persistência (fail-closed): zero write se divergir.
   var expectedIdentity={BATALHAO:batt,COMPANHIA:comp,DATA_SERVICO:dataFinal};
   var unitParity=rsdAssertUnitLinePayloadParity_(expectedIdentity,r);
@@ -2214,12 +2268,13 @@ function rsdUpsert_(payload) {
     PASSAGEM_ORIGEM_ID:r.passagemOrigemId||(r.servico||{}).passagemOrigemId||old.PASSAGEM_ORIGEM_ID||'',ULTIMO_RASCUNHO_EM:nowIso_(),
     EDIT_DEVICE_ID:deviceId||old.EDIT_DEVICE_ID||'',EDIT_LEASE_UNTIL:'',DRAFT_REVISION:Number(old.DRAFT_REVISION||0),
     REVIEW_STATUS:'AGUARDANDO_ANALISE',REVIEW_MOTIVO:'',REVIEW_OBSERVACAO:'',REVIEW_AUTOR_MATRICULA:'',REVIEW_AUTOR_NOME:'',REVIEW_EM:''};
+  rsdCopyContinuity_(obj,old);
   upsert_(s,'REPORT_ID',reportId,obj);
   if(idn.normalizedLegacyDate){
     audit_('RSD',reportId,version,'DATA_SERVICO_LEGADA_NORMALIZADA',obj.RESPONSAVEL_MATRICULA,obj.RESPONSAVEL_NOME,batt,comp,{anterior:idn.originalLegacyDateToken,canonico:dataFinal,origem:'rsd-upsert'});
   }
   syncRsdVehicles_(r,reportId);var rsdPodSync=syncRsdOperations_(r,reportId,batt,comp,version);syncRsdOccurrences_(r,reportId,batt,comp);syncRsdCirvcs_(r,reportId,batt,comp,serviceId,seg);
-  audit_('RSD',reportId,version,wasReturned?'REENVIADO_PARA_ANALISE':'AGUARDANDO_ANALISE',obj.RESPONSAVEL_MATRICULA,obj.RESPONSAVEL_NOME,batt,comp,r);
+  audit_('RSD',reportId,version,wasReturned?'REENVIADO_PARA_ANALISE':'AGUARDANDO_ANALISE',obj.CONTINUIDADE_EDITOR_MATRICULA||obj.RESPONSAVEL_MATRICULA,obj.CONTINUIDADE_EDITOR_NOME||obj.RESPONSAVEL_NOME,batt,comp,r);
   var podNotice=rsdPodSync.avisosPod&&rsdPodSync.avisosPod.length?
     ' Atencao: '+rsdPodSync.avisosPod.length+' registro(s) de POD preexistente(s) foram preservados no P3. Confira os avisos para reconciliacao no RCO.':'';
   return {ok:true,message:(wasReturned?'RSD retificado e reenviado para análise do Coordenador.':'RSD finalizado e enviado para análise do Coordenador.')+podNotice,reportId:reportId,serviceId:serviceId,segmento:seg,version:version,status:'AGUARDANDO_ANALISE',avisosP3:rsdPodSync.avisosPod||[]};
@@ -2541,6 +2596,7 @@ function rsdGet_(reportId) {
   var p=loadJsonPayload_(row);if(!p||!Object.keys(p).length)throw new Error('Conteúdo do RSD indisponível.');
   p.versao=Number(row.VERSAO||1);p.serviceId=row.SERVICE_ID||p.serviceId||'';p.segmento=Number(row.SEGMENTO||p.segmento||1);p.rsdAnteriorId=row.RSD_ANTERIOR_ID||p.rsdAnteriorId||'';p.passagemOrigemId=row.PASSAGEM_ORIGEM_ID||p.passagemOrigemId||'';
   p.draftRevision=Number(row.DRAFT_REVISION||0)||0;p.headerEditAuth=String(row.HEADER_EDIT_AUTH||'');
+  if(row.CONTINUIDADE_EDITOR_MATRICULA)p.continuidadeEdicao={matricula:String(row.CONTINUIDADE_EDITOR_MATRICULA),nome:String(row.CONTINUIDADE_EDITOR_NOME||''),excepcional:String(row.CONTINUIDADE_EDITOR_MATRICULA)!==rsdOwnerMat_(row),em:String(row.CONTINUIDADE_EDITOR_EM||'')};
   if(['EM_SERVICO','RETIFICACAO_SOLICITADA'].indexOf(String(row.STATUS||''))>=0)p.cloudRegistered=true;
   p.centralStatus=String(row.STATUS||'');p.revisaoCoordenador={status:row.REVIEW_STATUS||'',motivo:row.REVIEW_MOTIVO||'',observacao:row.REVIEW_OBSERVACAO||'',autorNome:row.REVIEW_AUTOR_NOME||'',autorMatricula:row.REVIEW_AUTOR_MATRICULA||'',em:row.REVIEW_EM||''};
   p.cancelamento={motivo:row.CANCELADO_MOTIVO||'',autorNome:row.CANCELADO_POR_NOME||'',autorMatricula:row.CANCELADO_POR_MATRICULA||'',perfil:row.CANCELADO_POR_PERFIL||'',em:row.CANCELADO_EM||''};
@@ -2729,10 +2785,43 @@ function rsdMarkIncluded_(payload) {
 /* Validate explicit origin before any RSD persistence, using the same ScriptLock
    held by rsd-upsert and consolidation. Do not steal an operation from another
    RSD/company or an operation that belongs exclusively to a different RCO. */
+/* Previous segment: prove lineage from canonical RSD rows and RECEBIDA receipts,
+   never from the incoming payload. */
+function rsdOperationAncestorIndex_(reportId,batt,comp){
+  var out=Object.create(null),visited=Object.create(null),rs=sheet_(P3_SHEET_ID,'RSD');
+  var current=findOne_(rs,'REPORT_ID',String(reportId));
+  if(!current)return out;
+  var sid=String(current.SERVICE_ID||''),day=resolveExistingOperationalDate_(current.DATA_SERVICO,current.INICIADO_EM);
+  if(!sid||!day||String(current.BATALHAO||'')!==String(batt)||String(current.COMPANHIA||'')!==String(comp))return out;
+  var team=String(current.GUARNICAO||'').trim().toUpperCase();
+  if(!team)return out;
+  var ps=null;
+  for(var hops=0;hops<64;hops++){
+    var childId=String(current.REPORT_ID||''),parentId=String(current.RSD_ANTERIOR_ID||''),pid=String(current.PASSAGEM_ORIGEM_ID||'');
+    if(!childId||!parentId||!pid||visited[childId]||parentId===childId||visited[parentId])break;
+    visited[childId]=true;
+    if(!ps)ps=sheet_(P3_SHEET_ID,'PASSAGENS_SERVICO');
+    var parent=findOne_(rs,'REPORT_ID',parentId),receipt=findOne_(ps,'PASSAGEM_ID',pid);
+    var childSeg=Number(current.SEGMENTO||0),parentSeg=Number(parent&&parent.SEGMENTO||0);
+    if(!parent||!receipt||String(parent.STATUS)!=='ENCERRADO_PASSAGEM'||String(receipt.STATUS)!=='RECEBIDA'||
+       String(parent.SERVICE_ID||'')!==sid||String(receipt.SERVICE_ID||'')!==sid||
+       String(receipt.RSD_ORIGEM_ID||'')!==parentId||String(receipt.RSD_DESTINO_ID||'')!==childId||
+       String(receipt.RSD_ANTERIOR_ID||'')!==parentId||
+       parentSeg<1||childSeg!==parentSeg+1||Number(receipt.SEGMENTO_ORIGEM||0)!==parentSeg||Number(receipt.SEGMENTO_DESTINO||0)!==childSeg||
+       String(parent.BATALHAO||'')!==String(batt)||String(parent.COMPANHIA||'')!==String(comp)||
+       String(receipt.BATALHAO||'')!==String(batt)||String(receipt.COMPANHIA||'')!==String(comp)||
+       String(parent.GUARNICAO||'').trim().toUpperCase()!==team||String(receipt.GUARNICAO||'').trim().toUpperCase()!==team||
+       resolveExistingOperationalDate_(parent.DATA_SERVICO,parent.INICIADO_EM)!==day||dateText_(receipt.DATA_SERVICO)!==day)break;
+    out[parentId]={serviceId:sid,segmento:parentSeg};
+    current=parent;
+  }
+  return out;
+}
 function rsdAssertOperationOrigins_(r,reportId,batt,comp){
   var flat=Array.isArray((r||{}).operacoes)?r.operacoes:[];
   var detailed=Array.isArray((r||{}).operacoesAcumuladas)?r.operacoesAcumuladas:[];
-  if(!flat.length&&!detailed.length)return;
+  var inherited=Object.create(null),ancestors=null;
+  if(!flat.length&&!detailed.length)return inherited;
   var opSheet=sheet_(P3_SHEET_ID,'OPERACOES'),opIndex={};
   objects_(opSheet).forEach(function(x){var key=String(x.REGISTRO_ID||'');if(key)opIndex[key]=x;});
   var podIndex={};
@@ -2746,12 +2835,19 @@ function rsdAssertOperationOrigins_(r,reportId,batt,comp){
       return;
     }
     var previous=String(old.RSD_REPORT_ID||'');
-    if(previous&&previous!==String(reportId))
-      throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' pertence a outro RSD.');
     if(old.BATALHAO&&batt&&String(old.BATALHAO)!==String(batt))
       throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' pertence a outro batalhao.');
     if(old.COMPANHIA&&comp&&String(old.COMPANHIA)!==String(comp))
       throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' pertence a outra companhia.');
+    if(previous&&previous!==String(reportId)){
+      if(ancestors===null)ancestors=rsdOperationAncestorIndex_(reportId,batt,comp);
+      var origin=ancestors[previous];
+      if(!origin||
+         (String(old.SERVICE_ID||'')&&String(old.SERVICE_ID)!==origin.serviceId)||
+         (String(old.SEGMENTO||'')&&Number(old.SEGMENTO)!==origin.segmento))
+        throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' pertence a outro RSD sem passagem anterior comprovada. Nao retire nem reassocie sem conciliacao do Coordenador.');
+      inherited[id]=true;
+    }
     if(!previous&&String(old.RCO_REPORT_ID||''))
       throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' foi criada exclusivamente no RCO. Confira antes de associar ao RSD.');
   }
@@ -2764,7 +2860,11 @@ function rsdAssertOperationOrigins_(r,reportId,batt,comp){
     var id=String((o||{}).reportId||(o||{}).id||'').trim();if(!id)return;
     if(seenDetailed[id])throw new Error('RSD_OPERATION_CONFLICT: operacao repetida no lote detalhado de RSD ('+id+').');
     seenDetailed[id]=true;verify(id,false);
+    var canonical=opIndex[id],declared=String((o||{}).rsdReportId||((o||{}).contextoServico||{}).rsdReportId||'');
+    if(declared&&declared!==String(reportId)&&(!canonical||String(canonical.RSD_REPORT_ID||'')!==declared||!inherited[id]))
+      throw new Error('RSD_OPERATION_CONFLICT: operacao '+id+' tem origem detalhada divergente. Nao reassocie sem conciliacao.');
   });
+  return inherited;
 }
 
 function rsdFallbackProjectionId_(kind,reportId,list,index,signatureFn){
@@ -2780,12 +2880,13 @@ function rsdFallbackProjectionId_(kind,reportId,list,index,signatureFn){
 function syncRsdOperations_(r, reportId, batt, comp, version) {
   var ops=r.operacoes||[]; if(!Array.isArray(ops)) ops=[];
   var detailed=r.operacoesAcumuladas||[];if(!Array.isArray(detailed))detailed=[];
-  rsdAssertOperationOrigins_(r,reportId,batt,comp);
+  var inherited=rsdAssertOperationOrigins_(r,reportId,batt,comp)||{};
   var podWarnings=[];
   var s=sheet_(P3_SHEET_ID,'OPERACOES'), pod=sheet_(P3_SHEET_ID,'POD_EXECUCAO');
   ensureHeaders_(pod,['GUARNICOES_PARTICIPANTES']);
   detailed.forEach(function(p){
-    var id=String(p.reportId||'');
+    var id=String(p.reportId||p.id||'');
+    if(inherited[id])return; // Historical segment: preserve canonical ROP/POD, no write.
 
     if(id&&!findOne_(s,'REGISTRO_ID',id)){
       // A POD row without its OPERACOES row may have been edited by P3.
@@ -2803,6 +2904,7 @@ function syncRsdOperations_(r, reportId, batt, comp, version) {
     var id=String(o.id||o.reportId||rsdFallbackProjectionId_('op',reportId,ops,i,function(x){
       return x.nome||x.operacao?[x.nome||x.operacao,x.turno||'',x.localPrevisto||x.local||''].join('|'):'';
     })),gu=(r.guarnicao||{}).nome||'',old=findOne_(s,'REGISTRO_ID',id)||{};
+    if(inherited[id])return; // Cumulative reference only; source segment owns this operation.
     var obj=Object.assign({},old,{
       REGISTRO_ID:id,DATA:old.DATA||dateText_((r.servico||{}).data),TURNO:old.TURNO||o.turno||'',BATALHAO:batt,COMPANHIA:comp,
       GUARNICAO_RESPONSAVEL:old.GUARNICAO_RESPONSAVEL||gu,OPERACAO:old.OPERACAO||o.nome||o.operacao||'',LOCAL:old.LOCAL||o.local||'',
@@ -2835,7 +2937,7 @@ function syncRsdOperations_(r, reportId, batt, comp, version) {
       MOTIVO_ALTERACAO:o.motivoAlteracao||po.MOTIVO_ALTERACAO||'',ORIGEM_RELATORIO:'RSD',ORIGEM_REGISTRO_ID:id,ENVIADO_EM:nowIso_()
     }));
   });
-  return {podPreservado:podWarnings.length,avisosPod:podWarnings};
+  return {podPreservado:podWarnings.length,avisosPod:podWarnings,operacoesAnterioresPreservadas:Object.keys(inherited).length};
 }
 function syncRsdCirvcs_(r,reportId,batt,comp,serviceId,seg){
   var list=r.cirvc||r.arvc||[];if(!Array.isArray(list)||!list.length)return;
