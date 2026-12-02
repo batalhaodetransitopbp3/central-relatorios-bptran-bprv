@@ -5,8 +5,8 @@ const ROLES=Object.freeze(['OPERACIONAL','MOTORISTA','COORDENADOR','P3','GESTAO'
 const STATUS=Object.freeze(['PENDENTE','APROVADO','NEGADO','DESATIVADO','EXCLUIDO']);
 const GRANTS=Object.freeze({
   OPERACIONAL:['operacao.write','cirvc.write','traslado.write'],
-  MOTORISTA:['checklist.write','fleet.read','fleet.register','fleet.maintenance.submit'],
-  MOTOMECANIZACAO:['fleet.read','fleet.manage','fleet.maintenance.submit','fleet.maintenance.confirm','fleet.pending.resolve','fleet.photo.remove'],
+  MOTORISTA:['checklist.write','fleet.read','fleet.register','fleet.maintenance.submit','fleet.photo.attach'],
+  MOTOMECANIZACAO:['fleet.read','fleet.manage','fleet.maintenance.submit','fleet.maintenance.confirm','fleet.pending.resolve','fleet.photo.remove','fleet.photo.attach'],
   COORDENADOR:['rco.read','rco.write','rco.consolidate','rsd.review','contingencia.review'],
   P3:['rco.read','rco.write','rco.consolidate','rsd.review','p3.read','p3.write','contingencia.review'],
   GESTAO:['gestao.read','gestao.write'],

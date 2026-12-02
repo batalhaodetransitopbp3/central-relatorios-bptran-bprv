@@ -1,0 +1,30 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createReferenceAuth}=require('../security/r294_auth_reference');
+const {createFleetReference}=require('../security/r294_fleet_reference');
+const {createFleetService}=require('../security/r294_fleet_service');
+const scope={unidade:'TESTE',subunidade:'A'};
+const account={nomeCompleto:'Pessoa Sintetica',nomeGuerra:'TESTE',nascimento:'1990-01-01',...scope};
+const user='0000002',manager='0000001',mechanic='0000003',pass='Synthetic-Password-2026!';
+const v={id:'vehicle-001',prefixo:'VTR 01',placa:'ABC1D23',marcaModelo:'Synthetic',...scope};
+const command=(revision,eventId,props)=>({expectedRevision:revision,eventId,...props});
+test('auth-bound fleet flow: pending account, forced password change, scoped driver, mechanic solution, revocation',()=>{
+ const auth=createReferenceAuth({catalog:[scope],bootstrap:{...account,matricula:manager,password:pass,escopos:[scope]}});
+ const root=auth.login(manager,pass).token;
+ const fleet=createFleetReference({items:['freios'],catalog:[scope]});
+ const svc=createFleetService(auth,fleet);
+ function onboard(id,role){auth.register({...account,matricula:id,funcoes:[role]});const temporary=auth.approve(root,id,1,{funcoes:[role],escopos:[scope]}).temporary;const first=auth.login(id,temporary).token;assert.throws(()=>svc.dispatch(first,{action:'map'}),/SESSAO_INVALIDA/);return auth.changePassword(first,pass).token;}
+ const driverToken=onboard(user,'MOTORISTA'),mechToken=onboard(mechanic,'MOTOMECANIZACAO');
+ assert.throws(()=>svc.dispatch('',{action:'map'}),/SESSAO_INVALIDA/);
+ let n=svc.dispatch(driverToken,{action:'register',vehicle:v});assert.equal(n.history[0].author.matricula,user);
+ n=svc.dispatch(driverToken,{action:'checklist',vehicleId:v.id,command:command(1,'event-001',{serviceId:'service-001',responses:[{item:'freios',answer:'NOVA_ALTERACAO',description:'Synthetic',restriction:true}]})});
+ const pendingId=n.pending[0].id;
+ const req={action:'resolve',vehicleId:v.id,command:command(2,'event-002',{pendingId,status:'SANADA',description:'Synthetic repair'})};
+ assert.throws(()=>svc.dispatch(driverToken,{...req,actor:{matricula:mechanic,funcoes:['MOTOMECANIZACAO']}}),/REQUISICAO_INVALIDA/);
+ assert.throws(()=>svc.dispatch(driverToken,req),/ACESSO_NEGADO/);
+ n=svc.dispatch(mechToken,req);assert.equal(n.pending[0].status,'SANADA');
+ const next=svc.dispatch(driverToken,{action:'inspection',vehicleId:v.id}).items[0];assert.equal(next.answer,null);assert.equal(next.pending,null);assert.equal(next.lastResolution.solution,'Synthetic repair');
+ auth.setStatus(root,user,auth.inspect(root,user).revision,'DESATIVADO');
+ assert.throws(()=>svc.dispatch(driverToken,{action:'map'}),/SESSAO_INVALIDA/);
+ assert.equal(svc.dispatch(mechToken,{action:'map'}).vehicles[0].openCount,0);
+});

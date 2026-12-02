@@ -5,6 +5,7 @@ const {can,authorSnapshot}=require('./central_access_policy');
 const clone=x=>structuredClone(x);
 const fail=x=>{throw Error(x);};
 const identifier=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{8,100}$/.test(x);
+const itemIdentifier=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
 const str=(x,max=240)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
 const active=p=>p.status!=='SANADA';
 function stable(x){
@@ -16,25 +17,35 @@ function stable(x){
  return '{'+keys.map(k=>JSON.stringify(k)+':'+stable(x[k])).join(',')+'}';
 }
 const hash=x=>crypto.createHash('sha256').update(stable(x)).digest('hex');
-function createFleetReference({items,catalog,now=Date.now}){
- if(!Array.isArray(items)||!items.length||items.some(i=>!identifier(i))||new Set(items).size!==items.length||!Array.isArray(catalog))fail('CATALOGO_INVALIDO');
- const required=items.slice(),sites=clone(catalog),vehicles=new Map(),receipts=new Map();
+function createFleetReference({items,profiles,catalog,now=Date.now,store,photoStore}){
+ if(!Array.isArray(catalog)||(!items&&!profiles))fail('CATALOGO_INVALIDO');
+ const validItems=x=>Array.isArray(x)&&x.length>0&&x.every(itemIdentifier)&&new Set(x).size===x.length;
+ if(items&&!validItems(items))fail('CATALOGO_INVALIDO');
+ if(profiles&&(!profiles.PROFILES||!profiles.ITEMS||Object.values(profiles.PROFILES).some(x=>!validItems(x)||x.some(i=>!Object.hasOwn(profiles.ITEMS,i)))))fail('CATALOGO_INVALIDO');
+ const required=items?items.slice():null,sites=clone(catalog);
+ const vehicles=store?store.vehicles:new Map(),receipts=store?store.receipts:new Map();
+ const atomic=fn=>store?store.transaction(fn):fn();
+ function requiredFor(v){return required||profiles.PROFILES[v.tipo];}
+ function optionsFor(v,i){return profiles?profiles.ITEMS[i].choices:null;}
  function scope(v){return {unidade:v.unidade,subunidade:v.subunidade};}
  function requirePermission(actor,p,v){if(!can(actor,p,{...scope(v),autorMatricula:actor?.matricula}))fail('ACESSO_NEGADO');}
  function who(a,v){return authorSnapshot(a,scope(v));}
  function event(a,v,action,detail){return {action,at:now(),author:who(a,v),detail:clone(detail)};}
  function read(a,id){const v=vehicles.get(id);if(!v)fail('ACESSO_NEGADO');requirePermission(a,'fleet.read',v);return clone(v);}
  function findPending(v,id){const p=v.pending.find(p=>p.id===id);if(!p)fail('PENDENCIA_INVALIDA');return p;}
- function register(a,input){
+ function register(a,input){return atomic(()=>registerCore(a,input));}
+ function registerCore(a,input){
   if(!input||!identifier(input.id)||!str(input.prefixo,30)||!str(input.placa,10)||!str(input.marcaModelo)||!sites.some(s=>s.unidade===input.unidade&&s.subunidade===input.subunidade))fail('VTR_INVALIDA');
   if(!can(a,'fleet.register',input)&&!can(a,'fleet.pre_register',input))fail('ACESSO_NEGADO');
   const placa=input.placa.toUpperCase().replace(/[- ]/g,''),prefixo=input.prefixo.trim().toUpperCase();
   if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa))fail('PLACA_INVALIDA');
   if(vehicles.has(input.id)||[...vehicles.values()].some(v=>v.placa===placa||(v.prefixo===prefixo&&v.unidade===input.unidade)))fail('VTR_DUPLICADA');
-  const v={id:input.id,prefixo,placa,marcaModelo:input.marcaModelo.trim(),...scope(input),revision:1,status:'SEM_INSPECAO',registrationConfirmed:false,restriction:false,pending:[],checklists:[],maintenance:[],history:[]};
+  if(profiles&&(!input.tipo||!Object.hasOwn(profiles.PROFILES,input.tipo)))fail('TIPO_INVALIDO');
+  const v={id:input.id,prefixo,placa,marcaModelo:input.marcaModelo.trim(),tipo:input.tipo||'TESTE',...scope(input),revision:1,status:'SEM_INSPECAO',registrationConfirmed:false,restriction:false,pending:[],checklists:[],maintenance:[],history:[]};
   v.history.push(event(a,v,'CADASTRO',{}));vehicles.set(v.id,v);return clone(v);
  }
- function mutate(a,id,cmd,permission,apply){
+ function mutate(a,id,cmd,permission,apply){return atomic(()=>mutateCore(a,id,cmd,permission,apply));}
+ function mutateCore(a,id,cmd,permission,apply){
   const v=vehicles.get(id);
   if(!v)fail('ACESSO_NEGADO');
   requirePermission(a,permission,v);
@@ -54,15 +65,22 @@ function createFleetReference({items,catalog,now=Date.now}){
  }
  function checklist(a,id,cmd){
   return mutate(a,id,cmd,'checklist.write',v=>{
+   const required=requiredFor(v);
    if(v.status==='EM_MANUTENCAO'||!identifier(cmd.serviceId)||!Array.isArray(cmd.responses)||cmd.responses.length!==required.length)fail('CHECKLIST_INVALIDO');
    const seen=new Set();
    for(const r of cmd.responses){
-    if(!r||!required.includes(r.item)||seen.has(r.item)||Object.keys(r).some(k=>!['item','answer','pendingId','description','restriction'].includes(k))||(r.description!==undefined&&(typeof r.description!=='string'||r.description.length>1000)))fail('ITEM_INVALIDO');
+    if(!r||!required.includes(r.item)||seen.has(r.item)||Object.keys(r).some(k=>!['item','answer','pendingId','description','restriction','situacao'].includes(k))||(r.description!==undefined&&(typeof r.description!=='string'||r.description.length>1000)))fail('ITEM_INVALIDO');
     seen.add(r.item);
     const p=v.pending.find(p=>p.item===r.item&&active(p));
+    const options=optionsFor(v,r.item);
+    if(options){
+     if(!Object.hasOwn(options,r.situacao))fail('SITUACAO_INVALIDA');
+     const irregular=profiles.IRREGULAR.includes(r.situacao);
+     if(irregular!==['PERMANECE','NOVA_ALTERACAO'].includes(r.answer))fail('SITUACAO_INCOMPATIVEL');
+    }
     if(p){
      if(!['PERMANECE','INFORMA_SANADA'].includes(r.answer)||r.pendingId!==p.id)fail('PENDENCIA_NAO_CONFIRMADA');
-     if(r.answer==='PERMANECE'){p.status='ABERTA';p.driverReportedResolved=false;if(str(r.description,1000))p.description=r.description;}
+     if(r.answer==='PERMANECE'){p.status='ABERTA';p.driverReportedResolved=false;if(str(r.description,1000))p.description=r.description;if(r.restriction===true)p.restriction=true;}
      else p.driverReportedResolved=true;
      v.history.push(event(a,v,r.answer,{pendingId:p.id,observation:r.description||''}));
     }else{
@@ -84,6 +102,7 @@ function createFleetReference({items,catalog,now=Date.now}){
    const p=findPending(v,cmd.pendingId);
    if(!str(cmd.description,1000)||!['EM_TRATAMENTO','SANADA','REABERTA'].includes(cmd.status))fail('SOLUCAO_INVALIDA');
    if((p.status==='SANADA')!==(cmd.status==='REABERTA'))fail('TRANSICAO_INVALIDA');
+   if(cmd.status==='REABERTA'&&p.photos.some(x=>x.status==='EXCLUSAO_PENDENTE'))fail('EXCLUSAO_FOTO_EM_ANDAMENTO');
    if(cmd.status==='REABERTA'&&v.pending.some(x=>x!==p&&x.item===p.item&&active(x)))fail('PENDENCIA_DUPLICADA');
    if(cmd.status==='REABERTA'&&typeof cmd.restriction!=='boolean')fail('RESTRICAO_INVALIDA');
    p.status=cmd.status;if(cmd.status==='REABERTA')p.restriction=cmd.restriction;p.driverReportedResolved=false;
@@ -119,6 +138,56 @@ function createFleetReference({items,catalog,now=Date.now}){
    v.history.push(event(a,v,cmd.action,{description:cmd.description}));
   });
  }
- return Object.freeze({register,read,confirmRegistration,checklist,resolve,maintenance,confirmMaintenance});
+ function map(a,filter={}){
+  if(!a||!Array.isArray(a.escopos)||!a.escopos.some(s=>can(a,'fleet.read',s)||can(a,'fleet.pre_register',s)))fail('ACESSO_NEGADO');
+  if(!filter||typeof filter!=='object'||Object.keys(filter).some(k=>!['unidade','subunidade','status','prefixo'].includes(k))||Object.values(filter).some(v=>typeof v!=='string'||v.length>100))fail('FILTRO_INVALIDO');
+  const rows=[];
+  for(const v of vehicles.values()){
+   if(!can(a,'fleet.read',v)&&!can(a,'fleet.pre_register',v))continue;
+   if(filter.unidade&&filter.unidade!==v.unidade||filter.subunidade&&filter.subunidade!==v.subunidade||filter.status&&filter.status!==v.status||filter.prefixo&&!v.prefixo.includes(filter.prefixo.toUpperCase()))continue;
+   const m=v.maintenance.at(-1),c=v.checklists.at(-1);
+   rows.push({id:v.id,prefixo:v.prefixo,placa:v.placa,marcaModelo:v.marcaModelo,tipo:v.tipo,unidade:v.unidade,subunidade:v.subunidade,revision:v.revision,status:v.status,restriction:v.restriction,registrationConfirmed:v.registrationConfirmed,openCount:v.pending.filter(active).length,lastChecklistAt:c?c.at:null,maintenanceLocation:v.status==='EM_MANUTENCAO'&&m?m.location:null,maintenanceSince:v.status==='EM_MANUTENCAO'&&m?m.entry.at:null});
+  }
+  return {generatedAt:now(),vehicles:rows.sort((x,y)=>x.unidade.localeCompare(y.unidade)||x.subunidade.localeCompare(y.subunidade)||x.prefixo.localeCompare(y.prefixo,undefined,{numeric:true}))};
+ }
+ function inspection(a,id){
+  const v=read(a,id);requirePermission(a,'checklist.write',v);
+  if(v.status==='EM_MANUTENCAO')fail('CHECKLIST_INDISPONIVEL');
+  return {id:v.id,revision:v.revision,status:v.status,postMaintenance:v.status==='AGUARDANDO_VERIFICACAO',items:requiredFor(v).map(i=>{
+   const p=v.pending.find(p=>p.item===i&&active(p));
+   const resolved=v.pending.filter(x=>x.item===i&&x.status==='SANADA').map(x=>({p:x,e:v.history.findLast(e=>e.action==='PENDENCIA_SANADA'&&e.detail.pendingId===x.id)})).filter(x=>x.e).sort((x,y)=>y.e.at-x.e.at)[0];
+   return {item:i,lastResolution:resolved?{at:resolved.e.at,solution:resolved.e.detail.solution,author:resolved.e.author.nomeGuerra}:null,label:profiles?profiles.labelFor(i,v.tipo):i,choices:optionsFor(v,i),answer:null,situacao:null,pending:p?{id:p.id,status:p.status,description:p.description,restriction:p.restriction,driverReportedResolved:p.driverReportedResolved,photoCount:p.photos.filter(x=>x.status==='ATIVA').length}:null,allowedAnswers:p?['PERMANECE','INFORMA_SANADA']:['SEM_ALTERACAO','NOVA_ALTERACAO']};
+  })};
+ }
+ // Trusted storage adapter validates object, scope, actor and content independently.
+ // Never accept URLs/base64 or client-supplied verification receipts as evidence.
+ function attachPhoto(a,id,cmd){
+  return mutate(a,id,cmd,'fleet.photo.attach',v=>{
+   const p=findPending(v,cmd.pendingId);
+   if(!active(p)||!identifier(cmd.photoId)||!photoStore||typeof photoStore.verifiedFor!=='function')fail('FOTO_INVALIDA');
+   if(v.pending.some(q=>q.photos.some(x=>x.id===cmd.photoId))||p.photos.filter(x=>x.status!=='EXCLUIDA').length>=4)fail('FOTO_DUPLICADA_OU_LIMITE');
+   const meta=photoStore.verifiedFor({photoId:cmd.photoId,vehicleId:v.id,pendingId:p.id,actorId:a.matricula});
+   if(!meta||meta.private!==true||!['image/jpeg','image/png','image/webp'].includes(meta.mime)||!Number.isSafeInteger(meta.bytes)||meta.bytes<1||meta.bytes>5000000)fail('FOTO_INVALIDA');
+   p.photos.push({id:cmd.photoId,mime:meta.mime,bytes:meta.bytes,status:'ATIVA',at:now(),author:who(a,v)});
+   v.history.push(event(a,v,'FOTO_VINCULADA',{pendingId:p.id,photoId:cmd.photoId}));
+  });
+ }
+ function requestPhotoRemoval(a,id,cmd){
+  return mutate(a,id,cmd,'fleet.photo.remove',v=>{
+   const p=findPending(v,cmd.pendingId),photo=p.photos.find(x=>x.id===cmd.photoId);
+   if(active(p)||!photo||photo.status!=='ATIVA'||!str(cmd.reason,1000)||!photoStore||typeof photoStore.canRemove!=='function'||photoStore.canRemove({vehicleId:v.id,pendingId:p.id,photoId:photo.id})!==true)fail('EXCLUSAO_FOTO_NAO_AUTORIZADA');
+   photo.status='EXCLUSAO_PENDENTE';photo.removalRequestId=cmd.eventId;
+   v.history.push(event(a,v,'FOTO_EXCLUSAO_SOLICITADA',{pendingId:p.id,photoId:photo.id,reason:cmd.reason}));
+  });
+ }
+ function confirmPhotoRemoval(a,id,cmd){
+  return mutate(a,id,cmd,'fleet.photo.remove',v=>{
+   const p=findPending(v,cmd.pendingId),photo=p.photos.find(x=>x.id===cmd.photoId);
+   if(!photo||photo.status!=='EXCLUSAO_PENDENTE'||!photoStore||typeof photoStore.deletionVerified!=='function'||photoStore.deletionVerified({vehicleId:v.id,pendingId:p.id,photoId:photo.id,requestId:photo.removalRequestId})!==true)fail('EXCLUSAO_NAO_CONFIRMADA');
+   photo.status='EXCLUIDA';photo.removedAt=now();
+   v.history.push(event(a,v,'FOTO_EXCLUIDA',{pendingId:p.id,photoId:photo.id}));
+  });
+ }
+ return Object.freeze({register,read,map,inspection,confirmRegistration,checklist,resolve,maintenance,confirmMaintenance,attachPhoto,requestPhotoRemoval,confirmPhotoRemoval});
 }
 module.exports={createFleetReference};

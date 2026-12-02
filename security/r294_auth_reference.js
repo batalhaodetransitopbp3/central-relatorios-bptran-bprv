@@ -124,6 +124,7 @@ function createReferenceAuth({catalog,bootstrap,now=Date.now}){
  function authorize(raw,permission,resource){return can(session(raw),permission,resource);}
  function logout(raw){if(typeof raw==='string'&&raw.length===43)sessions.delete(hashToken(raw));}
  return Object.freeze({register,approve,setStatus,updateGrants,login,changePassword,requestRecovery,approveRecovery,redeemRecovery,authorize,logout,
+  resolveActor(raw){return copy(session(raw));}, // Internal server adapter only; never expose raw account in a public route.
   inspect(raw,id){manager(raw);return readAccount(id);},audit(raw){manager(raw);return copy(audit);}});
 }
 module.exports={createReferenceAuth};
