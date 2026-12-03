@@ -1030,6 +1030,9 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
       const stale=window.rcoStaleIncludedGuarnicoes?.();
       if(!Array.isArray(stale))throw Error('Verificação das origens indisponível.');
       if(stale.length)throw Error("Há guarnições com dados mais recentes disponíveis. Atualize antes de consolidar. "+stale.join(', '));
+      const issues=window.rcoOriginReadiness?.();
+      if(!Array.isArray(issues))throw Error('Conferência integral das origens indisponível.');
+      if(issues.length)throw Error('Pendências dos RSDs: '+issues.join('; '));
       const linked=await window.centralRcoRefreshLinkedRecords?.();
       if(linked?.ok!==true||!same())throw Error('Consulta dos módulos vinculados não confirmada.');
       if(await window.centralRcoSyncNow?.(false)!==true||!same())throw Error('Gravação final do rascunho não confirmada.');
@@ -1668,6 +1671,36 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
   }
   function rcoApplyCloudSnapshot(item,p,opDate){const oldOrigin=origins.find(o=>o.rsdReportId===item.reportId);if(oldOrigin&&!rcoSnapshotIsNewer(oldOrigin,item))return 'atual';const name=item.guarnicao||p?.guarnicao?.nome||'';if(rcoImportWouldEraseWork(name,item,p)){alert('ATUALIZAÇÃO BLOQUEADA: o RSD retornou vazio, mas esta guarnição já possui dados no RCO. Os indicadores, ocorrências e ajustes foram preservados. Confira o salvamento do RSD na Central antes de substituir informações.');return 'cancelado'}if(oldOrigin&&rcoSnapshotWouldDiscardFields(cloudPayloads[item.reportId],p)){if(!confirm('O RSD atualizado contém redução ou retirada de indicadores, ocorrências ou outros registros já importados. Confira se a retificação é intencional.\n\nOK — Substituir pelo pacote mais recente\nCancelar — Preservar os dados do RCO'))return 'cancelado'}if(oldOrigin&&rcoColumnDivergesFromSnapshot(name,cloudPayloads[item.reportId])){if(!confirm('Esta guarnição possui ajustes feitos manualmente no RCO. Atualizar pelos dados do RSD substituirá esses valores.\n\nOK — Atualizar e substituir pelos dados do RSD\nCancelar — manter os ajustes manuais'))return 'cancelado'}const editedImported=oldOrigin?rcoImportedDynamicEdits(name):[];if(editedImported.length&&!confirm('O RCO contém correções manuais em registros importados do RSD ('+editedImported.join(', ')+'). Atualizar agora substituirá essas correções pelos dados mais recentes da guarnição.\n\nOK — substituir pelos dados do RSD\nCancelar — preservar as correções do RCO'))return 'cancelado';const manualOverlay=oldOrigin?rcoManualOverlayBeforeUpdate(name):null;cloudPayloads[item.reportId]=p;origins=origins.filter(o=>o.rsdReportId!==item.reportId);origins.push({rsdReportId:item.reportId,serviceId:item.serviceId||p.serviceId||'',segmento:Number(item.segmento||p.segmento||1),guarnicao:name,versao:Number(item.version||p.versao||p.version||0),draftRevision:Number(item.draftRevision||p.draftRevision||0),ultimoRascunhoEm:item.ultimoRascunhoEm||p.ultimoRascunhoEm||'',snapshotAt:p.generatedAt||'',status:item.status||'INCLUIDO',data:item.operationalDate||item.data||opDate||'',batalhao:item.batalhao||p.unidade?.batalhao||'',companhia:item.companhia||p.unidade?.companhia||'',recordIds:Array.from(payloadIds(p)),adicionadoEm:oldOrigin?.adicionadoEm||new Date().toISOString()});rebuildCloudGuarnicao(name);rcoRestoreManualOverlayAfterUpdate(name,manualOverlay);return oldOrigin?'atualizado':'incluido'}
   window.rcoStaleIncludedGuarnicoes=function(){return origins.filter(o=>{const item=(cloudItems||[]).find(x=>x.reportId===o.rsdReportId);return !!(item&&rcoSnapshotIsNewer(o,item))}).map(o=>o.guarnicao||o.rsdReportId)}
+  function rcoOriginReadiness(items,selected,reportId){
+    if(!Array.isArray(items)||!Array.isArray(selected)||!reportId)return ['Consulta das origens indisponível'];
+    const issues=[], byId=new Map(), included=new Set();
+    for(const x of items){
+      const id=String(x?.reportId||'');
+      if(!id||byId.has(id)){issues.push('Identificador de RSD ausente ou duplicado');continue}
+      byId.set(id,x);
+    }
+    const ready=new Set(['DEFERIDO','DEFERIDO_COM_RESSALVAS','FINALIZADO','INCLUIDO_RCO','ENCERRADO_PASSAGEM']);
+    for(const o of selected){
+      const id=String(o?.rsdReportId||''), x=byId.get(id), label=String(o?.guarnicao||id||'RSD');
+      if(!id||included.has(id)){issues.push(label+': origem duplicada ou inválida');continue}
+      included.add(id);
+      if(!x){issues.push(label+': origem não localizada');continue}
+      const status=String(x.status||'').toUpperCase();
+      if(!ready.has(status))issues.push(label+': '+(status||'status desconhecido'));
+      if(x.rcoReportId&&String(x.rcoReportId)!==reportId)issues.push(label+': vinculado a outro RCO');
+      if(x.possibleDuplicate)issues.push(label+': possível duplicidade');
+    }
+    for(const [id,x] of byId){
+      const status=String(x.status||'').toUpperCase(), label=String(x.guarnicao||id);
+      if(status==='CANCELADO'||included.has(id))continue;
+      if(x.possibleDuplicate)issues.push(label+': possível duplicidade');
+      if(x.rcoReportId&&String(x.rcoReportId)!==reportId){issues.push(label+': vinculado a outro RCO');continue}
+      if(ready.has(status))issues.push(label+': RSD não incluído (segmento '+Number(x.segmento||1)+')');
+      else issues.push(label+': '+(status||'status desconhecido'));
+    }
+    return [...new Set(issues)];
+  }
+  window.rcoOriginReadiness=()=>rcoOriginReadiness(cloudItems,origins,String(state.reportId||''));
 
   function rcoRoleActor(){const a=window.rcoResponsibleData?.()||{};return {perfil:String(a.perfil||'CPU').toUpperCase(),matricula:a.matricula||'',nome:a.nome||''}}
   function rcoRoleToken(){
