@@ -12,10 +12,17 @@ const cp=require('node:child_process');
 const crypto=require('node:crypto');
 // R292: one candidate only, and only after separate administrator activation.
 const PINNED_RELEASE_DIGEST='9555d90f9762a0d2a134c3285bf88db02eca416d1bebb2b582011cc6e5eab1f1';
-// RSD hotfix PR #50: exact blob diff, separately activated; no wildcard approval.
-const PINNED_RSD_HOTFIX_DIGEST='b495325892d80257c90724d2c40d2bd664bd696ce47ce88d88ba1777f1419112';
+// Integrated RSD/ROP/RCO hotfix PR #53 only; earlier PR #50 is superseded.
+const PINNED_RSD_HOTFIX_DIGEST='f01016c9e152a052f083cce7689dd786fbcac50b12ca6593730b82fc3caaa865';
 const PINNED_RSD_HOTFIX_PATHS=new Map([
- ['apps_script_v10.gs','M'],['gas_deploy/C\u00f3digo.js','M'],['relatorio_servico_diario.html','M'],['relatorio_servico_diario_ios.html','M'],['tests/rsd_exceptional_continuity_operation_scope.test.js','A']
+ ["apps_script_v10.gs",'M'],
+ ["gas_deploy/Código.js",'M'],
+ ["relatorio_cpu.html",'M'],
+ ["relatorio_cpu_ios.html",'M'],
+ ["relatorio_servico_diario.html",'M'],
+ ["relatorio_servico_diario_ios.html",'M'],
+ ["tests/rco_rop_origin_feedback.test.js",'A'],
+ ["tests/rsd_exceptional_continuity_operation_scope.test.js",'A']
 ]);
 
 const BASE_RE=/^[a-f0-9]{40,64}$/i;
