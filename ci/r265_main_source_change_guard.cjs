@@ -12,6 +12,11 @@ const cp=require('node:child_process');
 const crypto=require('node:crypto');
 // R292: one candidate only, and only after separate administrator activation.
 const PINNED_RELEASE_DIGEST='9555d90f9762a0d2a134c3285bf88db02eca416d1bebb2b582011cc6e5eab1f1';
+// RSD hotfix PR #50: exact blob diff, separately activated; no wildcard approval.
+const PINNED_RSD_HOTFIX_DIGEST='b495325892d80257c90724d2c40d2bd664bd696ce47ce88d88ba1777f1419112';
+const PINNED_RSD_HOTFIX_PATHS=new Map([
+ ['apps_script_v10.gs','M'],['gas_deploy/C\u00f3digo.js','M'],['relatorio_servico_diario.html','M'],['relatorio_servico_diario_ios.html','M'],['tests/rsd_exceptional_continuity_operation_scope.test.js','A']
+]);
 
 const BASE_RE=/^[a-f0-9]{40,64}$/i;
 const PERMITTED_EXACT=new Set([
@@ -130,12 +135,15 @@ function evaluatePinnedRelease(entries,digest,activation){
  // Never authorize deletions, links, executable modes, renames or an empty diff.
  // The exact raw diff includes old/new blob IDs, paths and modes. A single
  // changed byte or any extra file changes the required fingerprint.
- if(!Array.isArray(entries)||entries.length!==51||
+ const isLegacy=digest===PINNED_RELEASE_DIGEST&&Array.isArray(entries)&&entries.length===51;
+ const isRsd=digest===PINNED_RSD_HOTFIX_DIGEST&&Array.isArray(entries)&&entries.length===PINNED_RSD_HOTFIX_PATHS.size&&
+   new Set(entries.map(e=>e?.source)).size===PINNED_RSD_HOTFIX_PATHS.size&&entries.every(e=>PINNED_RSD_HOTFIX_PATHS.get(e?.source)===e?.status);
+ if(!Array.isArray(entries)||(!isLegacy&&!isRsd)||
     ordinary.reason==='UNSAFE_GIT_FILE_MODE_OR_CHANGE_TYPE'||
     !entries.every(e=>e&&['A','M'].includes(e.status)&&e.source===e.destination&&
        validPath(e.source)&&e.newMode==='100644'&&
        (e.status==='A'?e.oldMode==='000000':e.oldMode==='100644'))||
-    digest!==PINNED_RELEASE_DIGEST||activation!==PINNED_RELEASE_DIGEST)return ordinary;
+    activation!==digest)return ordinary;
  return Object.freeze({
    result:'ALLOW_PINNED_RELEASE_REVIEW',
    reason:'EXACT_CANDIDATE_AND_ADMIN_ACTIVATION',
@@ -156,4 +164,4 @@ if(require.main===module){
   process.exitCode=4;
  }
 }
-module.exports={allowedPath,evaluate,changedFiles,changedEntries,evaluateEntries,releaseDiffDigest,evaluatePinnedRelease,PINNED_RELEASE_DIGEST};
+module.exports={allowedPath,evaluate,changedFiles,changedEntries,evaluateEntries,releaseDiffDigest,evaluatePinnedRelease,PINNED_RELEASE_DIGEST,PINNED_RSD_HOTFIX_DIGEST};
