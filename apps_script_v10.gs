@@ -1025,7 +1025,9 @@ function rcoCanonicalDraft_(rcoReportId){
   var data=resolved&&resolved.value?String(resolved.value):'';
   if(!data) return null;
   return {reportId:id,data:data,batalhao:normBattalion_(row.BATALHAO),companhia:String(row.COMPANHIA||'').replace(/\u00a0/g,' ').trim(),status:String(row.STATUS||''),
-    originRsdIds:(Array.isArray(payload.rcoOrigens)?payload.rcoOrigens:[]).map(function(o){return String(o&&o.rsdReportId||'');}).filter(Boolean)};
+    originRsdIds:(Array.isArray(payload.rcoOrigens)?payload.rcoOrigens:[]).filter(function(o){return o&&String(o.status||'').toUpperCase()!=='REMOVIDO';}).map(function(o){return String(o.rsdReportId||'');}).filter(Boolean),
+    guarnicoes:Object.keys((payload.state||{}).guarnicoes||{}).map(function(k){return String(payload.state.guarnicoes[k].nome||'');}).filter(Boolean),
+    operationTeams:(Array.isArray(payload.operacoes)?payload.operacoes:[]).reduce(function(acc,o){if(o&&o.id&&o.guarnicao)acc[String(o.id)]=String(o.guarnicao);return acc;},Object.create(null))};
 }
 function rcoRequireLinkedScope_(rcoReportId, incoming){
   var draft=rcoCanonicalDraft_(rcoReportId);
@@ -1426,14 +1428,52 @@ function rcoOperationMatchesOrigin_(row,draft,originIndex,guarnicao){
   if(String(row.SERVICE_ID||'')&&String(origin.SERVICE_ID||'')!==String(row.SERVICE_ID))return false;
   return rcoRowMatchesDraft_(Object.assign({},row,{RCO_REPORT_ID:draft.reportId}),draft,guarnicao);
 }
+// Operations may contain a joint patrol label (e.g. CPU/BASE 01).
+// Keep the original participant string and select one visible RCO team only.
+function rcoOperationTeamKey_(name){
+  var s=String(name||'').trim().toUpperCase().replace(/\s+/g,' ');
+  var m=s.match(/^(BST|BASE|GTTRAN|TOR|REBOQUE|EXTRA)\s*0*(\d{1,2})$/);
+  return m?m[1]+' '+Number(m[2]):s;
+}
+function rcoOperationDisplayTeam_(row,draft,originIndex){
+  var raw=String(row.GUARNICAO_RESPONSAVEL||row.GUARNICAO||'').trim();
+  var participants=raw.split(/[/,;\n]+/).map(rcoOperationTeamKey_).filter(Boolean);
+  var teams=Array.isArray(draft.guarnicoes)?draft.guarnicoes:[];
+  var matching=teams.filter(function(t){return participants.indexOf(rcoOperationTeamKey_(t))>=0;});
+  var origin=originIndex[String(row.RSD_REPORT_ID||'')];
+  if(origin&&origin.GUARNICAO){
+    var sourceKey=rcoOperationTeamKey_(origin.GUARNICAO);
+    if(participants.indexOf(sourceKey)<0)return '';
+    if(!teams.length)return String(origin.GUARNICAO);
+    return matching.find(function(t){return rcoOperationTeamKey_(t)===sourceKey;})||'';
+  }
+  // Do not move an already imported operation to a different team.
+  var existing=(draft.operationTeams||{})[String(row.REGISTRO_ID||'')];
+  if(existing){
+    var savedKey=rcoOperationTeamKey_(existing);
+    if(participants.indexOf(savedKey)>=0&&(!teams.length||matching.some(function(t){return rcoOperationTeamKey_(t)===savedKey;})))return existing;
+  }
+  if(participants.length===1)return matching[0]||(!teams.length?raw:'');
+  // Multi-team operations stored directly under an RCO: prefer CPU when it
+  // participated and exists in this draft. Otherwise require a unique match.
+  if(!String(row.RCO_REPORT_ID||''))return '';
+  var cpu=matching.find(function(t){return rcoOperationTeamKey_(t)==='CPU';});
+  return cpu||(matching.length===1?matching[0]:'');
+}
 function operationList_(p) {
   var rco=String(p.rcoReportId||''), draft=rco?rcoCanonicalDraft_(rco):null;
   if(rco&&!draft)return [];
   var originIndex=draft&&String(p.includeRsdOrigins||'')==='1'?rcoOperationOriginReadIndex_(draft):Object.create(null);
   var list=objects_(sheet_(P3_SHEET_ID,'OPERACOES')), pods=objects_(sheet_(P3_SHEET_ID,'POD_EXECUCAO')), pm={};
   pods.forEach(function(x){pm[String(x.REGISTRO_ID||'')]=x});
+  var displayTeams=Object.create(null);
   return list.filter(function(x){
-    if(draft&&!rcoRowMatchesDraft_(x,draft,p.guarnicao||'')&&!rcoOperationMatchesOrigin_(x,draft,originIndex,p.guarnicao||''))return false;
+    if(draft){
+      if(!rcoRowMatchesDraft_(x,draft,'')&&!rcoOperationMatchesOrigin_(x,draft,originIndex,''))return false;
+      var display=rcoOperationDisplayTeam_(x,draft,originIndex);
+      if(p.guarnicao&&(!display||rcoOperationTeamKey_(display)!==rcoOperationTeamKey_(p.guarnicao)))return false;
+      if(display)displayTeams[String(x.REGISTRO_ID||'')]=display;
+    }
     if(p.rsdReportId && String(x.RSD_REPORT_ID)!==String(p.rsdReportId))return false;
     if(p.serviceId && String(x.SERVICE_ID)!==String(p.serviceId))return false;
     if(!draft && p.data && dateText_(x.DATA)!==dateText_(p.data))return false;
@@ -1441,7 +1481,7 @@ function operationList_(p) {
   }).map(function(x){
     var d=pm[String(x.REGISTRO_ID||'')]||{};
     return {schema:'pmpb-transito-operacao-v2',schemaVersion:2,reportId:x.REGISTRO_ID,version:Number(x.VERSAO_ORIGEM||1),podFingerprint:operationPodFingerprint_(d),
-      serviceId:x.SERVICE_ID||'',rsdReportId:x.RSD_REPORT_ID||'',rcoReportId:x.RCO_REPORT_ID||'',segmento:Number(x.SEGMENTO||0)||'',
+      serviceId:x.SERVICE_ID||'',rsdReportId:x.RSD_REPORT_ID||'',rcoReportId:x.RCO_REPORT_ID||'',segmento:Number(x.SEGMENTO||0)||'',rcoGuarnicao:displayTeams[String(x.REGISTRO_ID||'')]||'',
       comandanteMatricula:x.COMANDANTE_MATRICULA||'',unidade:{batalhao:x.BATALHAO,companhia:x.COMPANHIA,companhiaNumero:Number(String(x.COMPANHIA||'').match(/\d+/)?.[0]||1)},
       operacao:{nome:x.OPERACAO||'',data:dateText_(x.DATA),turno:x.TURNO||'',modalidade:x.MODALIDADE||'',guarnicoes:x.GUARNICAO_RESPONSAVEL||'',vtrs:x.VTRS||'',qtdPms:Number(x.EFETIVO||0),responsavel:x.RESPONSAVEL||''},
       pod:{statusCumprimento:d.STATUS_CUMPRIMENTO||'',localPrevisto:d.LOCAL_PREVISTO||'',motivoAlteracao:d.MOTIVO_ALTERACAO||'',guarnicoesParticipantes:d.GUARNICOES_PARTICIPANTES||''},
