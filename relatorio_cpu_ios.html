@@ -222,6 +222,7 @@ input,select,textarea{min-height:32px;border-radius:7px;padding:6px 7px;font-siz
 <div class="toolbar no-print">
 <button class="ok" onclick="prepareAndPrint()">Gerar PDF do serviço (RCO)</button>
 <button class="secondary" onclick="importarOperacoesDoDiaCpu()">Carregar operações do dia</button>
+<button class="p3-link" type="button" onclick="rcoPrepararConsolidacaoP3()">Preparar P3</button>
 <button class="p3-link" type="button" onclick="abrirConsolidacaoP3()" title="Enviar a consolidação deste RCO ao banco estatístico do P3">Consolidar P3</button>
 <button class="warn" type="button" onclick="solicitarRetificacaoRco()" title="Solicitar à Gestão de Sistema a reabertura de um RCO já consolidado">Solicitar retificação de RCO consolidado</button>
 <span id="p3Status" class="p3-status" aria-live="polite"></span>
@@ -875,7 +876,7 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
     window.__rcoOpBusy=false;
     window.setRcoOpBusy=function(busy){
       window.__rcoOpBusy=!!busy;
-      document.querySelectorAll('button[onclick="abrirConsolidacaoP3()"],button[onclick="prepareAndPrint()"],#rcoResponsavelRegistrarBtn,#rcoContinuarComoBtn').forEach(b=>{
+      document.querySelectorAll('button[onclick="rcoPrepararConsolidacaoP3()"],button[onclick="abrirConsolidacaoP3()"],button[onclick="prepareAndPrint()"],#rcoResponsavelRegistrarBtn,#rcoContinuarComoBtn').forEach(b=>{
         if(busy){if(b.dataset.rcoBusyPrev==null)b.dataset.rcoBusyPrev=b.disabled?'1':'0';b.disabled=true}
         else if(b.dataset.rcoBusyPrev!=null){b.disabled=b.dataset.rcoBusyPrev==='1';delete b.dataset.rcoBusyPrev}
       });
@@ -1016,19 +1017,40 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
       return false;
     }finally{setRcoOpBusy(false)}
   };
+  async function rcoPreflightConsolidation(){
+    if(rcoOpBusy()||window.__rcoPreflightBusy)return false;
+    if(!window.__rcoResponsavelRegistrado||window.__rcoPendingContinueResponsible||window.__rcoPendingReceiveAfterResponsible){alert('Identifique o responsável antes de consolidar.');return false}
+    window.__rcoPreflightBusy=true;
+    try{
+      const initial=window.collectState(), reportId=String(initial?.state?.reportId||'');
+      if(!reportId)throw Error('RCO sem identificador.');
+      const same=()=>String(window.collectState()?.state?.reportId||'')===reportId;
+      if(await window.centralRcoSyncNow?.(false)!==true||!same())throw Error('Gravação do RCO não confirmada.');
+      if(await window.centralRcoRefreshCloud?.()!==true||!same())throw Error('Consulta dos RSDs não confirmada.');
+      const stale=window.rcoStaleIncludedGuarnicoes?.();
+      if(!Array.isArray(stale))throw Error('Verificação das origens indisponível.');
+      if(stale.length)throw Error("Há guarnições com dados mais recentes disponíveis. Atualize antes de consolidar. "+stale.join(', '));
+      const linked=await window.centralRcoRefreshLinkedRecords?.();
+      if(linked?.ok!==true||!same())throw Error('Consulta dos módulos vinculados não confirmada.');
+      if(await window.centralRcoSyncNow?.(false)!==true||!same())throw Error('Gravação final do rascunho não confirmada.');
+      const resp=window.rcoResponsibleData?.()||{};
+      const semCpu=!!document.getElementById('rcoSemCpu')?.checked;
+      const admin=window.__rcoAdministrativeConsolidation;
+      if(!window.__rcoResponsavelRegistrado||!resp.matricula||window.__rcoPendingContinueResponsible||window.__rcoPendingReceiveAfterResponsible)throw Error('Responsável não confirmado.');
+      if(semCpu&&!admin&&!['P3','OFICIAL'].includes(String(resp.perfil||'').toUpperCase()))throw Error('No modo sem CPU, registre um P3 ou Oficial.');
+      let token='';try{token=admin?CentralCloud.getToken('comando'):sessionStorage.getItem('pmpb-rco-role-token-v1')||''}catch(_){}
+      if(!token)throw Error('Sessão expirada. Autentique-se novamente.');
+      if(admin&&(admin.reportId!==reportId||admin.semCpu!==semCpu))throw Error('Sessão administrativa fora do escopo.');
+      return {reportId,resp,semCpu,admin,token};
+    }catch(err){alert('Pré-consolidação bloqueada: '+(err.message||err)+'. Nenhuma consolidação foi enviada.');return false}
+    finally{window.__rcoPreflightBusy=false}
+  }
+  window.rcoPrepararConsolidacaoP3=async function(){
+    if(await rcoPreflightConsolidation())alert('Pré-consolidação concluída: rascunho sincronizado e consultas confirmadas. Nenhuma consolidação foi enviada ao P3.');
+  };
   window.abrirConsolidacaoP3=async function(){
-    if(rcoOpBusy())return;
-    if(!window.__rcoResponsavelRegistrado||window.__rcoPendingContinueResponsible||window.__rcoPendingReceiveAfterResponsible){alert('Identifique o responsável antes de consolidar.');return}
-    try{const ok=await window.centralRcoSyncNow?.(false);if(ok===false&&!confirm('Não foi possível salvar na nuvem agora. Os dados deste aparelho não foram apagados.\n\nDeseja continuar a consolidação mesmo assim?'))return}catch(_){if(!confirm('Não foi possível salvar na nuvem agora. Os dados deste aparelho não foram apagados.\n\nDeseja continuar a consolidação mesmo assim?'))return}
-    try{await window.centralRcoRefreshCloud?.()}catch(_){}try{const stale=window.rcoStaleIncludedGuarnicoes?.()||[];if(stale.length){alert('Há guarnições com dados mais recentes disponíveis. Atualize antes de consolidar.\n\n'+stale.join('\n'));return}}catch(_){}
-    const resp=window.rcoResponsibleData?.()||{};
-    if(!window.__rcoResponsavelRegistrado||!resp.matricula){alert('Registre primeiro o CPU ou o P3/oficial responsável pelo RCO.');document.getElementById('rcoResponsavelCard')?.scrollIntoView({behavior:'smooth',block:'start'});return}
-    const semCpu=!!document.getElementById('rcoSemCpu')?.checked;
-    const admin=window.__rcoAdministrativeConsolidation;
-    if(semCpu&&!admin&&!['P3','OFICIAL'].includes(String(resp.perfil||'').toUpperCase())){alert('No modo de consolidação sem CPU, identifique e registre um responsável com perfil P3 ou Oficial.');return}
-    let token='';try{token=sessionStorage.getItem('pmpb-rco-role-token-v1')||''}catch(_){}
-    if(!token){alert(RCO_SESSION_EXPIRED_MSG);try{window.salvarRascunho?.(true)}catch(_){}setTimeout(()=>window.centralReturnToAccess?.('rco'),0);return}
-    try{await window.centralRcoRefreshLinkedRecords?.()}catch(_){}
+    const ready=await rcoPreflightConsolidation();if(!ready)return;
+    const {resp,semCpu,admin}=ready;let token=ready.token;
     let pkg;try{pkg=p3BuildPackage()}catch(err){alert(err.message||String(err));return}
     const originsList=Array.isArray(pkg?.rco?.rcoOrigens)?pkg.rco.rcoOrigens:[];
     pkg.rsdReportIds=originsList.map(o=>o.rsdReportId).filter(Boolean);
@@ -1168,7 +1190,7 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
     window.__rcoOpBusy=false;
     window.setRcoOpBusy=function(busy){
       window.__rcoOpBusy=!!busy;
-      document.querySelectorAll('button[onclick="abrirConsolidacaoP3()"],button[onclick="prepareAndPrint()"],#rcoResponsavelRegistrarBtn,#rcoContinuarComoBtn').forEach(b=>{
+      document.querySelectorAll('button[onclick="rcoPrepararConsolidacaoP3()"],button[onclick="abrirConsolidacaoP3()"],button[onclick="prepareAndPrint()"],#rcoResponsavelRegistrarBtn,#rcoContinuarComoBtn').forEach(b=>{
         if(busy){if(b.dataset.rcoBusyPrev==null)b.dataset.rcoBusyPrev=b.disabled?'1':'0';b.disabled=true}
         else if(b.dataset.rcoBusyPrev!=null){b.disabled=b.dataset.rcoBusyPrev==='1';delete b.dataset.rcoBusyPrev}
       });
@@ -1425,8 +1447,8 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
         const q={rcoReportId:state.reportId,batalhao:unit.batalhao,companhia:unit.companhia,data:opDate,guarnicao:g.nome,token};
         let ops=[],cir=[],evs=[];
         try{const response=await CentralCloud.jsonp('operation-list',{...q,includeRsdOrigins:'1'},{timeout:20000});if(!response||response.ok===false||!Array.isArray(response.items))throw new Error('Resposta de operacoes incompleta');ops=response.items}catch(e){ops=[];operationErrors.push({guarnicao:g.nome,motivo:String(e?.message||e||'falha de consulta')})}
-        try{cir=(await CentralCloud.jsonp('cirvc-list',q,{timeout:20000})).items||[]}catch(_){cir=[]}
-        try{evs=((await CentralCloud.jsonp('service-event-list',q,{timeout:20000})).items||[]).filter(e=>String(e.tipo||'').toUpperCase()==='BO')}catch(_){evs=[]}
+        try{const result=await CentralCloud.jsonp('cirvc-list',q,{timeout:20000});if(!result||result.ok===false||!Array.isArray(result.items))throw Error('CIRVC list incomplete');cir=result.items}catch(e){cir=[];operationErrors.push({guarnicao:g.nome,motivo:'CIRVC: '+String(e?.message||e)})}
+        try{const result=await CentralCloud.jsonp('service-event-list',q,{timeout:20000});if(!result||result.ok===false||!Array.isArray(result.items))throw Error('BO list incomplete');evs=result.items.filter(e=>String(e.tipo||'').toUpperCase()==='BO')}catch(e){evs=[];operationErrors.push({guarnicao:g.nome,motivo:'BO: '+String(e?.message||e)})}
         const flatOps=ops.map(rcoFlatOperation);
         flatOps.forEach(rec=>{if(rcoRefreshExistingPod(rec,scope,g,opDate))added++});
         const planned=rcoPlanLinkedMerge([...rcoKnownIds()],{operacoes:flatOps,cirvc:cir.map(rcoFlatCirvc),boletins:evs.map(rcoFlatBo)},scope);
@@ -1972,13 +1994,14 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
   const RCO_OPEN_STATUSES=['EM_SERVICO','PASSAGEM_DISPONIVEL','AGUARDANDO_ANALISE','RETIFICACAO_SOLICITADA'];
   function rcoCloudStatusRank(st){const u=String(st||'').toUpperCase();const i=RCO_OPEN_STATUSES.indexOf(u);return i>=0?i:100}
   async function loadCloud(){
-    const token=rcoWorkflowToken(false);if(!token)return;
-    const inicio=val('dataInicio'),u=currentUnit();if(!inicio){alert('Informe a data de início do serviço.');return}
+    const token=rcoWorkflowToken(false);if(!token)return false;
+    const inicio=val('dataInicio'),u=currentUnit();if(!inicio){alert('Informe a data de início do serviço.');return false}
     const opDate=rcoOperationalDate(inicio);
     try{
       const map=new Map();
       const r=await CentralCloud.jsonp('rsd-list',{...CentralCloud.unitParams(u),data:opDate,showCancelled:'1',token});
-      (r.items||[]).forEach(x=>{if(rsdBelongsToRcoUnit(x,u)&&rsdBelongsToRcoWindow(x,opDate))map.set(x.reportId,x)});
+      if(!r||r.ok===false||!Array.isArray(r.items))throw Error("RSD list incomplete");
+      r.items.forEach(x=>{if(rsdBelongsToRcoUnit(x,u)&&rsdBelongsToRcoWindow(x,opDate))map.set(x.reportId,x)});
       cloudItems=Array.from(map.values()).sort((a,b)=>rcoCloudStatusRank(a.status)-rcoCloudStatusRank(b.status)||String(a.guarnicao||'').localeCompare(String(b.guarnicao||''),'pt-BR'));
       const removed=reconcileCancelledOrigins();renderCloud();
       if(removed){
@@ -1987,11 +2010,13 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
         const persisted=await syncRcoDraft(false);
         if(!persisted){
           alert(removed+' RSD(s) cancelado(s) foram retirados deste RCO somente neste aparelho. O salvamento na nuvem NÃO foi confirmado. Preserve esta página e use Salvar RCO na nuvem antes de sair. Os RSDs cancelados permanecem disponíveis em “Mostrar cancelados” para auditoria.');
+          return false;
         }else{
           alert(removed+' RSD(s) cancelado(s) foram retirados desta consolidação e a alteração foi salva no RCO da nuvem. Os RSDs cancelados permanecem disponíveis em “Mostrar cancelados” para auditoria.');
         }
       }
-    }catch(e){alert('Não foi possível consultar os RSDs: '+e.message)}
+      return true;
+    }catch(e){alert('Não foi possível consultar os RSDs: '+e.message);return false}
   }
   window.centralRcoRefreshCloud=loadCloud;
 
