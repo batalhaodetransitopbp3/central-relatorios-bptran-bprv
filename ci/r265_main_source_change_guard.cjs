@@ -12,8 +12,8 @@ const cp=require('node:child_process');
 const crypto=require('node:crypto');
 // R292: one candidate only, and only after separate administrator activation.
 const PINNED_RELEASE_DIGEST='9555d90f9762a0d2a134c3285bf88db02eca416d1bebb2b582011cc6e5eab1f1';
-// Integrated RSD/ROP/RCO hotfix PR #53 only; earlier PR #50 is superseded.
-const PINNED_RSD_HOTFIX_DIGEST='e1f76bc579dcccb68519adca2d0231e241e5f7255aaec2a3d4b9da2d4549f249';
+// Integrated RSD/ROP/RCO and passage content integrity hotfix PR #54 only.
+const PINNED_RSD_HOTFIX_DIGEST='15ffe379d364be5ec76baa4e0631f926e1cc1f0fb4501f1fbe0ed18013ef53ca';
 const PINNED_RSD_HOTFIX_PATHS=new Map([
  ["apps_script_v10.gs",'M'],
  ["gas_deploy/Código.js",'M'],
@@ -21,6 +21,8 @@ const PINNED_RSD_HOTFIX_PATHS=new Map([
  ["relatorio_cpu_ios.html",'M'],
  ["relatorio_servico_diario.html",'M'],
  ["relatorio_servico_diario_ios.html",'M'],
+ ["tests/passage_content_integrity.test.js",'A'],
+ ["tests/passage_content_roundtrip.test.js",'A'],
  ["tests/rco_linked_modules.test.js",'M'],
  ["tests/rco_rop_origin_feedback.test.js",'A'],
  ["tests/rsd_exceptional_continuity_operation_scope.test.js",'A'],
