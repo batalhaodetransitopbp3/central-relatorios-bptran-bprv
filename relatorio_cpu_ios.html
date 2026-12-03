@@ -667,6 +667,7 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
   function safeName(s,f='CPU'){return text(s).replace(/[\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim()||f}
   function fmtDateFile(s){if(!s)return new Date().toLocaleDateString('pt-BR').replaceAll('/','.');const [y,m,d]=String(s).split('-');return d&&m&&y?`${d}.${m}.${y}`:s}
   window.exportarPassagemRcoContingencia=function(){const p=window.collectState?window.collectState():(baseCollect?baseCollect():{}),a=actor(auditState.activeSlot),data=p?.periodo?.inicio||'';dlJSON('PASSAGEM RCO - '+safeName(a.nome||'CPU')+' - '+fmtDateFile(data)+'.json',{schema:PASS_SCHEMA,schemaVersion:2,generatedAt:new Date().toISOString(),relatorio:p})};
+  function rcoFullPassageSnapshot_(){const p=window.collectState?window.collectState():(baseCollect?baseCollect():{});return clone({...p,auditoria:undefined})}
   async function rcoPassagemConferidaNaNuvem_(pass,base,expectedStatus='AGUARDANDO_RECEBIMENTO'){
     const reportId=String(base?.state?.reportId||base?.reportId||'').trim(),data=String(base?.periodo?.inicio||'').slice(0,10),u=base?.unidade||{};
     const token=String(sessionStorage.getItem('pmpb-rco-role-token-v1')||'');
@@ -704,17 +705,17 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
       if(!existing){
         let confirmed=false;try{confirmed=await window.centralRcoSyncNow?.(false)===true}catch(_){}
         if(!confirmed){alert('PASSAGEM NÃO REALIZADA: os dados deste RCO ainda não foram confirmados na nuvem. O conteúdo deste aparelho foi preservado.');return}
-        const base=baseCollect?baseCollect():{},id=base?.state?.reportId||base?.reportId||'';
+        const base=rcoFullPassageSnapshot_(),id=base?.state?.reportId||base?.reportId||'';
         if(!id){alert('RCO sem identificador. Não foi criada passagem.');return}
         auditState.activated=true;auditState.actors[String(slot)]={...auditState.actors[String(slot)],nome:a.nome,matricula:a.matricula,graduacao:a.graduacao,turno:a.turno};
-        auditState.snapshots['cpu'+slot+'AtPassage']=clone({...base,auditoria:undefined});
+        auditState.snapshots['cpu'+slot+'AtPassage']=base;
         last={id:'rco-pass-'+Date.now().toString(36),em:new Date().toISOString(),de:actorLabel(a),slot,reportId:id,status:'AGUARDANDO_RECEBIMENTO',observacao:''};
         auditState.passagens.push(last);auditMuted=false;
         log('PASSAGEM','Passagem preparada pelo CPU '+slot,'','','Aguardando confirmação integral na nuvem');
         setRowLocked([...document.querySelectorAll('#cpuPeople tr')][slot-1],true);render();renderRcoOutgoingPassage();
         try{window.salvarRascunho?.(true)}catch(_){}
       }
-      const current=baseCollect?baseCollect():{};
+      const current=rcoFullPassageSnapshot_();
       // When a previous response was lost, verify the committed passage BEFORE retrying a write.
       try{await rcoPassagemConferidaNaNuvem_(last,current);alert('Passagem confirmada na nuvem, incluindo os dados anteriores. O próximo CPU pode receber o RCO.');return}catch(_){}
       let sent=false;try{sent=await window.centralRcoSyncNow?.(false)===true}catch(_){}
@@ -732,13 +733,13 @@ function initCpu(){bindCommon();rcoLockServiceWindowFields();setDates();ensureGu
     if(last.status==='AGUARDANDO_RECEBIMENTO'){
       auditMuted=true;last.status='RECEBIDA';last.recebidaEm=new Date().toISOString();
       auditState.activeSlot=Math.max(expected,Number(auditState.activeSlot||1));ensureCpuSlot(auditState.activeSlot);syncActors();
-      auditState.snapshots['cpu'+auditState.activeSlot+'Start']=clone(baseCollect?baseCollect():{});
+      auditState.snapshots['cpu'+auditState.activeSlot+'Start']=rcoFullPassageSnapshot_();
       auditMuted=false;log('PASSAGEM','Início do CPU '+auditState.activeSlot,'','','Recebimento pendente de confirmação na nuvem');
       render();renderRcoOutgoingPassage();try{window.salvarRascunho?.(true)}catch(_){}
     }else if(!(last.status==='RECEBIDA'&&auditState.activeSlot>=expected)){
       alert('A passagem do RCO não está disponível para este coordenador.');return false
     }
-    const original=baseCollect?baseCollect():{};
+    const original=rcoFullPassageSnapshot_();
     // Lost response after a completed write: read back BEFORE retrying any mutation.
     try{await rcoPassagemConferidaNaNuvem_(last,original,'RECEBIDA');return true}catch(_){}
     let saved=false;try{saved=await window.centralRcoSyncNow?.(false)===true}catch(_){}
@@ -1391,6 +1392,7 @@ body.rco-sem-cpu #rcoCpuSection{display:none!important}
   }
   let linkedRefreshBusy=false,linkedRefreshQueued=false;
   async function centralRcoRefreshLinkedRecords(onlyName){
+    if(window.__rcoPendingReceiveAfterResponsible||window.__rcoPassPublishBusy)return {ok:false,reason:'passagem-em-confirmacao'};
     if(linkedRefreshBusy){linkedRefreshQueued=true;return {ok:false,reason:'busy'}}
     const token=(()=>{try{return sessionStorage.getItem('pmpb-rco-role-token-v1')||''}catch(_){return ''}})();
     if(!token||!window.CentralCloud||!state.reportId)return {ok:false,reason:'sem-sessao'};

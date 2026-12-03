@@ -2700,7 +2700,9 @@ function rsdGetScoped_(p){
     if(!isScriptTokenKind_(p.token,'central')&&!isScriptTokenKind_(p.token,'comando')){
       throw new Error('MISSING_UNIT_SCOPE: Continuidade RSD exige CENTRAL_TOKEN (ou Gestão de Sistema).');
     }
-    return rsdGet_(reportId);
+    var result=rsdGet_(reportId);
+    if(String(p.includePassageHistory||'')==='1')result.historicoPassagens=rsdPassageHistory_(row);
+    return result;
   }
   if(module==='COMANDO'||module==='SISTEMA'){
     if(!isScriptTokenKind_(p.token,'comando'))throw new Error('MISSING_UNIT_SCOPE: rsd-get administrativo exige SISTEMA_TOKEN.');
@@ -3031,6 +3033,34 @@ function syncRsdOccurrences_(r,reportId,batt,comp){
    Passagem de serviço
    ========================= */
 
+
+function passageStableJson_(value){
+  function normalize(v){if(Array.isArray(v))return v.map(normalize);if(v&&typeof v==='object'){var x=Object.create(null);Object.keys(v).sort().forEach(function(k){if(v[k]!==undefined)x[k]=normalize(v[k]);});return x;}return v;}
+  return JSON.stringify(normalize(value));
+}
+function rsdPassageContentHash_(p){
+  p=p||{};
+  if(!p.reportId||!p.producao||typeof p.producao!=='object'||Array.isArray(p.producao))throw new Error('PASSAGEM_CONTENT_CONFLICT: conteudo de origem indisponivel.');
+  var keys=['producao','ocorrencias','operacoes','operacoesAcumuladas','veiculosRecuperados','tcos','arvc','cirvc','alteracoes','observacoes','viaturas','fisco'];
+  var data={reportId:String(p.reportId)};
+  keys.forEach(function(k){if(Object.prototype.hasOwnProperty.call(p,k))data[k]=p[k];});
+  return sha256Hex_(passageStableJson_(data));
+}
+function rsdPassageHistory_(row){
+  var id=String(row.REPORT_ID||''),anc=rsdOperationAncestorIndex_(id,row.BATALHAO,row.COMPANHIA),expected=Math.max(0,Number(row.SEGMENTO||1)-1);
+  var items=[],unavailable=[];
+  Object.keys(anc).sort(function(a,b){return anc[a].segmento-anc[b].segmento;}).forEach(function(rid){
+    try{
+      var p=rsdGet_(rid);
+      if(p.structuralDegraded||String(p.reportId||'')!==rid||!p.producao||typeof p.producao!=='object')throw new Error('incomplete');
+      var x={reportId:rid,segmento:anc[rid].segmento,guarnicao:p.guarnicao||{},servico:p.servico||{}};
+      ['producao','ocorrencias','operacoes','operacoesAcumuladas','veiculosRecuperados','tcos','arvc','cirvc','alteracoes','observacoes','viaturas','fisco'].forEach(function(k){if(Object.prototype.hasOwnProperty.call(p,k))x[k]=p[k];});
+      items.push(x);
+    }catch(e){unavailable.push(rid);}
+  });
+  return {items:items,complete:items.length===expected&&unavailable.length===0,expected:expected,unavailable:unavailable};
+}
+
 function passagemPublicar_(payload) {
   var lock=LockService.getScriptLock();lock.waitLock(15000);
   try{
@@ -3054,8 +3084,11 @@ function passagemPublicar_(payload) {
     });
     if(previous.length>1)throw new Error('PASSAGEM_PUBLISH_CONFLICT: ha registros de passagem duplicados para o mesmo RSD de origem.');
     var allowed=['AGUARDANDO_ANALISE','FINALIZADO','DEFERIDO','DEFERIDO_COM_RESSALVAS'];
+    var proof=String(p.conteudoOrigemHash||'');
+    if(proof||!previous.length){var sourceContent=loadJsonPayload_(src),actualProof=rsdPassageContentHash_(sourceContent);if(String(sourceContent.reportId||'')!==sourceId||(proof&&actualProof!==proof))throw new Error('PASSAGEM_CONTENT_CONFLICT: conteudo salvo da origem difere do conteudo entregue. Nenhuma passagem foi disponibilizada.');proof=actualProof;}
     if(previous.length){
       var old=previous[0],oldStatus=String(old.STATUS||'');
+      if(proof&&old.CONTEUDO_ORIGEM_HASH&&String(old.CONTEUDO_ORIGEM_HASH)!==proof)throw new Error('PASSAGEM_CONTENT_CONFLICT: conteudo da passagem existente diverge.');
       if(p.passagemId&&String(p.passagemId)!==String(old.PASSAGEM_ID))
         throw new Error('PASSAGEM_PUBLISH_CONFLICT: RSD de origem ja possui outra passagem.');
       if(['AGUARDANDO_RECEBIMENTO','RECEBIDA'].indexOf(oldStatus)<0||
@@ -3081,6 +3114,7 @@ function passagemPublicar_(payload) {
     var id=String(p.passagemId||uid_('passagem'));
     if(findOne_(ps,'PASSAGEM_ID',id))throw new Error('PASSAGEM_PUBLISH_CONFLICT: identificador de passagem ja existente.');
     ensureHeaders_(ps,['CANCELADA_EM','CANCELADA_MOTIVO','CANCELADA_POR_MATRICULA','CANCELADA_POR_NOME','RETIFICADA_EM','RETIFICADA_MOTIVO','ANULADA_EM','ANULADA_MOTIVO']);
+    if(proof)ensureHeaders_(ps,['CONTEUDO_ORIGEM_HASH']);
     var obj={PASSAGEM_ID:id,RSD_ORIGEM_ID:sourceId,RSD_DESTINO_ID:'',DATA_SERVICO:dataPass,BATALHAO:batt,COMPANHIA:comp,
       GUARNICAO:team,TURNO_ORIGEM:p.turnoOrigem||'',ENTREGUE_POR_MATRICULA:normMat_(p.entreguePorMatricula||(p.entreguePor||{}).matricula||''),
       ENTREGUE_POR_NOME:p.entreguePorNome||(p.entreguePor||{}).nome||'',DISPONIBILIZADA_EM:nowIso_(),STATUS:'AGUARDANDO_RECEBIMENTO',
@@ -3088,6 +3122,7 @@ function passagemPublicar_(payload) {
       ALTERACOES_VTR_JSON:JSON.stringify(p.alteracoesVtr||p.alteracoesViatura||[]),MATERIAIS_JSON:JSON.stringify(p.materiais||[]),
       PENDENCIAS_JSON:JSON.stringify(p.pendencias||[]),OBSERVACOES:p.observacoes||'',ATUALIZADO_EM:nowIso_(),
       SERVICE_ID:serviceId,SEGMENTO_ORIGEM:segment,SEGMENTO_DESTINO:'',RSD_ANTERIOR_ID:sourceId};
+    if(proof)obj.CONTEUDO_ORIGEM_HASH=proof;
     upsert_(ps,'PASSAGEM_ID',id,obj);
     src.STATUS='PASSAGEM_DISPONIVEL';src.SINCRONIZADO_EM=nowIso_();upsert_(rs,'REPORT_ID',sourceId,src);
     audit_('PASSAGEM',id,1,'PASSAGEM_DISPONIBILIZADA',obj.ENTREGUE_POR_MATRICULA,obj.ENTREGUE_POR_NOME,batt,comp,
@@ -3141,6 +3176,7 @@ function passagemReceber_(payload) {
         (destMat&&receiverMat&&destMat!==receiverMat)||
         (!received&&String(dest.STATUS||'')!=='EM_SERVICO'))
       throw new Error('PASSAGEM_RECEIVE_CONFLICT: identidade, vinculo ou situacao do RSD destino divergente. Nenhuma passagem foi confirmada.');
+    if(!received){var verifiedSource=loadJsonPayload_(src);if(String((verifiedSource||{}).reportId||'')!==oldId||!verifiedSource.producao||typeof verifiedSource.producao!=='object'||Array.isArray(verifiedSource.producao)||(row.CONTEUDO_ORIGEM_HASH&&rsdPassageContentHash_(verifiedSource)!==String(row.CONTEUDO_ORIGEM_HASH)))throw new Error('PASSAGEM_CONTENT_CONFLICT: conteudo original da passagem indisponivel ou alterado. Nao confirme o recebimento.');}
     if(!received){
       var agora=nowIso_();
       row.STATUS='RECEBIDA';row.RSD_DESTINO_ID=target;row.SEGMENTO_DESTINO=storedSeg;
@@ -4623,7 +4659,6 @@ function rcoGuardPreviousPassages_(previous,incoming,reportId){
   var priorAudit=previous.auditoria||{},nextAudit=incoming.auditoria||{};
   var prior=Array.isArray(priorAudit.passagens)?priorAudit.passagens:[],
       next=Array.isArray(nextAudit.passagens)?nextAudit.passagens:[];
-  if(!prior.length)return;
   function conflict(reason){throw new Error('RCO_PASSAGE_HISTORY_CONFLICT: '+reason+'. O RCO anterior continua preservado na Central; revise o histórico antes de salvar.');}
   if(next.length<prior.length)conflict('histórico de passagens reduzido');
   var nextById={};
@@ -4640,7 +4675,20 @@ function rcoGuardPreviousPassages_(previous,incoming,reportId){
       conflict('cópia histórica '+k+' ausente ou modificada');
   });
   var prevUnits=(previous.state||{}).guarnicoes||{},nextUnits=(incoming.state||{}).guarnicoes||{};
-  if(Object.keys(prevUnits).length&&Object.keys(nextUnits).length===0)conflict('dados de guarnições foram esvaziados');
+  if(prior.length&&Object.keys(prevUnits).length&&Object.keys(nextUnits).length===0)conflict('dados de guarnições foram esvaziados');
+  var lastOld=prior[prior.length-1],lastNew=next[next.length-1];
+  var publishing=!!lastNew&&lastNew.status==='AGUARDANDO_RECEBIMENTO'&&(!lastOld||lastOld.id!==lastNew.id);
+  var receiving=!!lastOld&&!!lastNew&&lastOld.id===lastNew.id&&lastOld.status==='AGUARDANDO_RECEBIMENTO'&&lastNew.status==='RECEBIDA';
+  if(publishing||receiving){
+    var key='cpu'+lastNew.slot+'AtPassage',shot=nextShots[key];
+    if(!shot||String((shot.state||{}).reportId||'')!==String(reportId))conflict('copia integral da passagem ausente');
+    var operational=['alteracoesEfetivo','operacoes','veiculosRecuperados','tcos','cirvc','arvc','observacoes','anexos','rcoOrigens','rcoCloudPayloads','podRemovals','semGuarnicaoCpu'];
+    function same(a,b){return passageStableJson_(a===undefined?null:a)===passageStableJson_(b===undefined?null:b);}
+    if(!same((shot.state||{}).guarnicoes||{},nextUnits)||!same(prevUnits,nextUnits))conflict('producao das guarnicoes diverge durante a passagem');
+    // Older snapshots did not include all wrapper fields. Compare them with the last persisted live payload regardless.
+    operational.forEach(function(k){if((Object.prototype.hasOwnProperty.call(shot,k)&&!same(shot[k],incoming[k]))||!same(previous[k],incoming[k]))conflict('conteudo da secao '+k+' diverge durante a passagem');});
+    ['importedReportIds','importedRecordIds','rcoLinkedRecords','fisco'].forEach(function(k){if(!same((previous.state||{})[k],(incoming.state||{})[k]))conflict('vinculos da secao '+k+' divergem durante a passagem');});
+  }
 }
 function rcoDraftUpsert_(payload){
   var r=payload.rco||payload||{},reportId=String((r.state||{}).reportId||r.reportId||''),deviceId=String(payload.deviceId||'');if(!reportId)throw new Error('RCO sem REPORT_ID.');
