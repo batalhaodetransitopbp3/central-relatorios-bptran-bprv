@@ -18,3 +18,41 @@ for(const file of ['relatorio_cpu.html','relatorio_cpu_ios.html']){
  const scripts=/<script\b([^>]*)>([\s\S]*?)<\/script>/gi;let m;while((m=scripts.exec(html))){if(!/\bsrc\s*=/.test(m[1])&&!/type\s*=\s*['"](?:application\/json|application\/ld\+json)/i.test(m[1]))new vm.Script(m[2],{filename:file});}
 }
 console.log('TOTAL '+checks+' PASS; synthetic fixtures, no production writes');
+
+const backend=fs.readFileSync(path.join(root,'apps_script_v10.gs'),'utf8');
+assert.equal(backend,fs.readFileSync(path.join(root,'gas_deploy/C\u00f3digo.js'),'utf8'));
+const c={console};vm.createContext(c);vm.runInContext(backend,c);
+const day='2026-12-02',unit={BATALHAO:'BPRv',COMPANHIA:'1 CPRv',DATA:day};
+const draft={reportId:'rco-A',data:day,batalhao:'BPRv',companhia:'1 CPRv',status:'EM_ANDAMENTO',originRsdIds:['rsd-A'],guarnicoes:['CPU','BASE 01','BASE 02'],operationTeams:{}};
+let tables={OPERACOES:[],POD_EXECUCAO:[],RSD:[]};
+const operation=(id,teams,extra={})=>({...unit,REGISTRO_ID:id,RCO_REPORT_ID:'rco-A',GUARNICAO_RESPONSAVEL:teams,OPERACAO:'Randandan',STATUS_REGISTRO:'OPERACAO_FINALIZADA',...extra});
+Object.assign(c,{rcoCanonicalDraft_:id=>id==='rco-A'?draft:null,sheet_:(_id,n)=>n,objects_:n=>tables[n]||[],normBattalion_:x=>String(x||''),rcoCompanyKey_:x=>String(x||''),strictYmdDate_:x=>String(x||''),dateText_:x=>String(x||''),resolveExistingOperationalDate_:x=>String(x||''),operationPodFingerprint_:()=> 'fixture-fp'});
+const read=gu=>Array.from(c.operationList_({rcoReportId:'rco-A',includeRsdOrigins:'1',guarnicao:gu}));
+check('actual backend joint CPU/Base 01 and CPU/BASE 01 returned once to CPU, original participants preserved',()=>{
+ tables.OPERACOES=[operation('op-a','CPU/Base 01'),operation('op-b','CPU/BASE 01'),operation('op-c','CPU')];tables.RSD=[];
+ assert.deepEqual(read('CPU').map(x=>x.reportId),['op-a','op-b','op-c']);
+ assert.equal(read('BASE 01').length,0);assert.equal(read('BASE 02').length,0);
+ const a=read('CPU')[0];assert.equal(a.rcoGuarnicao,'CPU');assert.equal(a.operacao.guarnicoes,'CPU/Base 01');
+ assert.equal(tables.OPERACOES[0].GUARNICAO_RESPONSAVEL,'CPU/Base 01');
+});
+check('backend no cross-unit, date, RCO or partial-token matches',()=>{
+ tables.OPERACOES=[operation('foreign-unit','CPU/BASE 01',{COMPANHIA:'2 CPRv'}),operation('foreign-day','CPU/BASE 01',{DATA:'2026-12-01'}),operation('foreign-rco','CPU/BASE 01',{RCO_REPORT_ID:'rco-B'}),operation('different','BASE 010'),operation('no-match','CPU EXTRA/BASE 09')];
+ assert.equal(read('CPU').length,0);assert.equal(read('BASE 01').length,0);
+});
+check('backend exact canonical RSD selects source team for multi-team ROP',()=>{
+ tables.RSD=[{...unit,REPORT_ID:'rsd-A',DATA_SERVICO:day,GUARNICAO:'BASE 01',SERVICE_ID:'svc-A',STATUS:'DEFERIDO'}];
+ tables.OPERACOES=[operation('origin','CPU/BASE 01',{RCO_REPORT_ID:'',RSD_REPORT_ID:'rsd-A',SERVICE_ID:'svc-A'}),operation('unrelated','CPU/BASE 01',{RCO_REPORT_ID:'',RSD_REPORT_ID:'rsd-B',SERVICE_ID:'svc-B'})];
+ assert.equal(read('CPU').length,0);assert.deepEqual(read('BASE 01').map(x=>x.reportId),['origin']);assert.equal(read('BASE 02').length,0);
+});
+check('backend preserves saved valid team; ambiguous joint patrol without CPU not assigned arbitrarily',()=>{
+ tables.OPERACOES=[operation('previous','CPU/BASE 01'),operation('ambiguous','BASE 01/BASE 02'),operation('unique','BASE 01/BASE 03')];
+ draft.operationTeams={previous:'BASE 01'};
+ assert.deepEqual(read('BASE 01').map(x=>x.reportId),['previous','unique']);assert.equal(read('CPU').length,0);assert.equal(read('BASE 02').length,0);draft.operationTeams={};
+});
+for(const file of ['relatorio_cpu.html','relatorio_cpu_ios.html']){
+ const h=fs.readFileSync(path.join(root,file),'utf8'),a=h.indexOf('function rcoFlatOperation('),b=h.indexOf('\n',a);
+ const flatten=new Function(h.slice(a,b)+'\nreturn rcoFlatOperation;')();
+ tables.OPERACOES=[operation('joint','CPU/BASE 01')];const raw=read('CPU')[0],flat=flatten(raw);
+ check(file+' consumes canonical display team without discarding original participants',()=>{assert.equal(flat.guarnicao,'CPU');assert.equal(flat.raw.operacao.guarnicoes,'CPU/BASE 01');assert.equal(flat.raw.rcoReportId,'rco-A');});
+}
+console.log('JOINT ROP checks complete; TOTAL '+checks);
