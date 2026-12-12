@@ -1,0 +1,49 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
+const source=fs.readFileSync('apps_script_v10.gs','utf8');
+function sandbox(pdf=true){
+ const id='cpu-synthetic',date='2026-01-01',u={batalhao:'BPRv',companhia:'3ª CPRv',companhiaNumero:3};
+ const rco={unidade:u,periodo:{inicio:date,termino:'2026-01-02',horario:'07:00 às 07:00'},state:{reportId:id,guarnicoes:{a:{id:'a',nome:'BST 01',viatura:'TESTE',metrics:{'abordagens::pessoas':12}}}},rcoOrigens:[{rsdReportId:'rsd-test',serviceId:'svc-test',segmento:1,versao:2,draftRevision:3,guarnicao:'BST 01',status:'DEFERIDO'}],operacoes:[],arvc:[],cpu:[{nome:'ORIGINAL'}],responsavelRco:{nome:'ORIGINAL'},consolidacaoResponsavel:{nome:'ORIGINAL'},observacoes:'TEXTO ORIGINAL'};
+ const db={},writes=[],locks={active:false},clone=o=>JSON.parse(JSON.stringify(o));
+ const dbAdd=(name,row)=>(db[name]??=[]).push(clone(row));
+ dbAdd('MILITARES',{MATRICULA:'000.000-0',NOME:'ADMIN TESTE',POSTO_GRAD:'TEN'});
+ dbAdd('RCO_RASCUNHOS',{RCO_REPORT_ID:id,DATA_SERVICO:date,BATALHAO:u.batalhao,COMPANHIA:u.companhia,STATUS:'EM_ANDAMENTO',RESPONSAVEL_NOME:'ORIGINAL',REVISAO:7,PAYLOAD_JSON:JSON.stringify(rco),PAYLOAD_HASH:'test',PDF_GERADO:pdf?'SIM':'NAO',P3_CONSOLIDADO:'NAO',P3_CONSOLIDATE_INTEGRAL:'NAO',ENCERRADO:'NAO'});
+ dbAdd('RSD',{REPORT_ID:'rsd-test',DATA_SERVICO:date,BATALHAO:u.batalhao,COMPANHIA:u.companhia,GUARNICAO:'BST 01',GUARNICAO_TIPO:'BST',STATUS:'DEFERIDO',SERVICE_ID:'svc-test',SEGMENTO:1,VERSAO:2,DRAFT_REVISION:3,PAYLOAD_HASH:'rsd-hash',REVIEW_STATUS:'DEFERIDO'});
+ dbAdd('PRODUCAO',{REPORT_ID:'other',REGISTRO_ID:'other-prod',QUANTIDADE:99});
+ const s={console,Session:{getScriptTimeZone:()=> 'America/Fortaleza'},Utilities:{DigestAlgorithm:{MD5:'md5',SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(alg,t)=>Array.from(crypto.createHash(alg).update(String(t)).digest()),formatDate:(d,tz,fmt)=>{const z=new Date(d.getTime()-(tz==='UTC'?0:3*3600000));return fmt==='H'?String(z.getUTCHours()):z.toISOString().slice(0,10)},getUuid:()=>crypto.randomUUID()},LockService:{getScriptLock:()=>({waitLock(){assert.equal(locks.active,false);locks.active=true},releaseLock(){locks.active=false}})}};
+ vm.createContext(s);vm.runInContext(source,s);
+ // Replace only the Sheets I/O boundary. All domain, projection, lock,
+ // eligibility, resolver, marker, fingerprint and closure functions remain real.
+ const rows=name=>db[name]??(db[name]=[]);
+ const write=(name,action)=>writes.push({name,action});
+ Object.assign(s,{
+  sheet_:(_,name)=>name,sheetOrCreate_:(_,name)=>name,ensureHeaders_:()=>[],
+  objects_:name=>clone(rows(name)),objectsFields_:(name,fields)=>clone(rows(name).map(x=>Object.fromEntries(fields.filter(k=>k in x).map(k=>[k,x[k]])))),
+  findOne_:(name,k,id)=>{const x=rows(name).find(x=>String(x[k])===String(id));return x?clone(x):null},
+  upsert_:(name,k,id,row)=>{const a=rows(name),i=a.findIndex(x=>String(x[k])===String(id));if(i<0)a.push(clone(row));else a[i]=clone(row);write(name,'upsert')},
+  append_:(name,row)=>{rows(name).push(clone(row));write(name,'append')},
+  rcoDeleteWhereFast_:(name,k,id)=>{db[name]=rows(name).filter(x=>String(x[k])!==String(id));write(name,'delete')},
+  rcoAppendRows_:(name,a)=>{if(a.length){rows(name).push(...clone(a));write(name,'appendRows')}},
+  rcoCountWhere_:(name,k,id)=>rows(name).filter(x=>String(x[k])===String(id)).length,
+  rcoLoadIndex_:(name,k)=>{const list=clone(rows(name)).map((x,i)=>({...x,_row:i+2}));return {sheet:name,keyField:k,list,byKey:Object.fromEntries(list.map(x=>[String(x[k]),x])),pendingUpserts:{},pendingAppendsByKey:{},pendingAppends:[]}},
+  rcoIndexFlush_:idx=>{for(const x of [...Object.values(idx.pendingUpserts||{}),...Object.values(idx.pendingAppendsByKey||{})])s.upsert_(idx.sheet,idx.keyField,x[idx.keyField],x);idx.pendingUpserts={};idx.pendingAppendsByKey={};idx.pendingAppends=[]}
+ });
+ const request={reportId:id,data:date,batalhao:u.batalhao,companhia:u.companhia,autorMatricula:'000.000-0'};
+ return {s,db,writes,locks,request,rco,id,preview:()=>s.adminRcoConsolidar_({...request,dryRun:true}),apply:digest=>s.adminRcoConsolidar_({...request,dryRun:false,digest,motivo:'TESTE SINTETICO',confirmacao:'CONSOLIDAR_RCO'})};
+}
+test('actual backend: full administrative consolidation + closure with PDF; foreign records preserved',()=>{
+ const f=sandbox();const p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));assert.equal(f.writes.length,0);
+ const r=f.apply(p.plan.digest);assert.equal(r.encerrado,true);assert.equal(f.locks.active,false);
+ const draft=f.db.RCO_RASCUNHOS[0],saved=JSON.parse(draft.PAYLOAD_JSON);
+ assert.equal(draft.STATUS,'FINALIZADO');assert.equal(draft.P3_CONSOLIDATE_INTEGRAL,'SIM');assert.equal(saved.responsavelRco.nome,'ORIGINAL');assert.equal(saved.observacoes,'TEXTO ORIGINAL');
+ assert.equal(f.db.RCO[0].CONSOLIDADOR_NOME,'ADMIN TESTE');assert.equal(f.db.PRODUCAO.filter(x=>x.REPORT_ID===f.id).length,49);assert.equal(f.db.PRODUCAO.find(x=>x.REPORT_ID==='other').QUANTIDADE,99);
+ assert.equal(f.db.PRODUCAO.find(x=>x.REPORT_ID===f.id&&x.INDICADOR_CODIGO==='pessoas').QUANTIDADE,12);
+ assert.equal(f.db.RSD[0].STATUS,'INCLUIDO_RCO');assert.equal(f.db.RSD[0].RCO_REPORT_ID,f.id);assert.equal(f.db.RCO_ORIGENS.length,1);
+ assert.ok(f.db.AUDITORIA_VERSOES.some(x=>x.ACAO==='ADMIN_CONSOLIDADO_ENCERRADO'));
+});
+test('actual backend: no PDF means integral P3 but no closure',()=>{
+ const f=sandbox(false),p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));const r=f.apply(p.plan.digest);assert.equal(r.encerrado,false);assert.equal(f.db.RCO_RASCUNHOS[0].STATUS,'EM_ANDAMENTO');assert.equal(f.db.RCO_RASCUNHOS[0].PDF_GERADO,'NAO');assert.equal(f.db.RCO_RASCUNHOS[0].P3_CONSOLIDATE_INTEGRAL,'SIM');
+});
+test('actual backend: pending source after preview makes zero writes',()=>{
+ const f=sandbox(),p=f.preview();assert.equal(p.plan.eligible,true);f.db.RSD[0].STATUS='AGUARDANDO_ANALISE';assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);assert.equal(f.locks.active,false);
+});
