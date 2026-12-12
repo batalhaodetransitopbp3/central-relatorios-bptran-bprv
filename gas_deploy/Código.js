@@ -6288,9 +6288,10 @@ function adminRcoEligibility_(row,rco,rsds,peers,now){
   if(row.STATUS!=='EM_ANDAMENTO')bad('STATUS_NAO_ELEGIVEL');
   var audit=rco.auditoria||{},passes=Array.isArray(audit.passagens)?audit.passagens:[],last=passes.length?passes[passes.length-1]:null;
   if(row.PASSAGEM_PENDENTE==='SIM'||row.PASSAGEM_DISPONIVEL==='SIM'||(last&&String(last.status||'AGUARDANDO_RECEBIMENTO')==='AGUARDANDO_RECEBIMENTO'&&Number(audit.activeSlot||1)<=Number(last.slot||0)))bad('PASSAGEM_RCO_PENDENTE');
-  if(row.EDIT_LEASE_UNTIL&&new Date(row.EDIT_LEASE_UNTIL).getTime()>now)bad('RCO_EM_EDICAO');
-  if(!rco.state||rco.state.reportId!==id||!rco.unidade||rco.unidade.batalhao!==row.BATALHAO||rco.unidade.companhia!==row.COMPANHIA||String((rco.periodo||{}).inicio||'').slice(0,10)!==dateText_(row.DATA_SERVICO))bad('ESCOPO_INCONSISTENTE');
-  if(!strictYmdDate_(String((rco.periodo||{}).termino||'').slice(0,10))||String(rco.periodo.termino).slice(0,10)>=Utilities.formatDate(new Date(now),'America/Fortaleza','yyyy-MM-dd'))bad('PERIODO_NAO_ENCERRADO');
+  if(row.EDIT_LEASE_UNTIL&&(!Number.isFinite(new Date(row.EDIT_LEASE_UNTIL).getTime())||new Date(row.EDIT_LEASE_UNTIL).getTime()>now))bad('RCO_EM_EDICAO');
+  if(!rco.state||rco.state.reportId!==id||(rco.reportId&&String(rco.reportId)!==id)||!rco.unidade||rco.unidade.batalhao!==row.BATALHAO||rco.unidade.companhia!==row.COMPANHIA||String((rco.periodo||{}).inicio||'').slice(0,10)!==dateText_(row.DATA_SERVICO))bad('ESCOPO_INCONSISTENTE');
+  var start=strictYmdDate_(String((rco.periodo||{}).inicio||'')),end=strictYmdDate_(String((rco.periodo||{}).termino||''));
+  if(!start||!end||end!==addCalendarDaysYmd_(start,1)||start>=operationalServiceDate_(new Date(now)))bad('PERIODO_NAO_ENCERRADO');
   if(peers.filter(x=>['EM_ANDAMENTO','EM_RETIFICACAO','FINALIZADO'].indexOf(String(x.STATUS))>=0).length>1)bad('RCO_DUPLICADO');
   if(!orig.length)bad('SEM_RSD_INCORPORADO');
   var seen=Object.create(null),byId=Object.create(null),byTeam=Object.create(null);
@@ -6301,13 +6302,15 @@ function adminRcoEligibility_(row,rco,rsds,peers,now){
     if(['DEFERIDO','DEFERIDO_COM_RESSALVAS','INCLUIDO_RCO'].indexOf(String(x.STATUS))<0)bad('RSD_PENDENTE:'+String(x.GUARNICAO||k));
     if(String(o.status||'')!==String(x.STATUS||''))bad('RSD_STATUS_DIVERGENTE:'+k);
     if(x.RCO_REPORT_ID&&String(x.RCO_REPORT_ID)!==id)bad('RSD_VINCULADO_A_OUTRO_RCO:'+k);
+    if(x.EDIT_LEASE_UNTIL&&(!Number.isFinite(new Date(x.EDIT_LEASE_UNTIL).getTime())||new Date(x.EDIT_LEASE_UNTIL).getTime()>now))bad('RSD_EM_EDICAO:'+k);
     if(!o.serviceId||String(o.serviceId)!==String(x.SERVICE_ID)||Number(o.segmento)!==Number(x.SEGMENTO)||Number(o.versao)!==Number(x.VERSAO)||Number(o.draftRevision)!==Number(x.DRAFT_REVISION))bad('RSD_REVISAO_DIVERGENTE:'+k);
     if(!groups.some(g=>g.nome===o.guarnicao&&String(g.viatura||'').trim()))bad('GUARNICAO_OU_VTR_AUSENTE:'+String(o.guarnicao||k));
     var team=String(x.GUARNICAO||'');if(byTeam[team]&&byTeam[team]!==String(x.SERVICE_ID))bad('SERVICOS_CONCORRENTES:'+team);byTeam[team]=String(x.SERVICE_ID);
   });
   Object.keys(byId).forEach(k=>{if(!seen[k])bad('RSD_NAO_INCORPORADO:'+String(byId[k].GUARNICAO||k));});
   if((rco.podRemovals||[]).length)bad('REMOCAO_POD_EXIGE_REVISAO');
-  if(!groups.length||!groups.some(g=>Object.keys(g.metrics||{}).length))bad('SEM_MATRIZ_PRODUCAO');
+  if(!groups.length||groups.some(g=>!g.id||!g.nome||!g.metrics||!Object.keys(g.metrics).length||Object.values(g.metrics).some(v=>!Number.isFinite(Number(v))||Number(v)<0)))bad('MATRIZ_PRODUCAO_INVALIDA');
+  if(rco.semGuarnicaoCpu&&(groups.some(g=>g.id==='cpu'||String(g.nome).toUpperCase()==='CPU')||['operacoes','veiculosRecuperados','tcos','arvc'].some(k=>(rco[k]||[]).some(x=>String(x.guarnicao||'').trim().toUpperCase()==='CPU'))))bad('SEM_CPU_DIVERGENTE');
   return {eligible:errors.length===0,errors:errors,origins:orig.length,vtrs:groups.map(g=>String(g.viatura||'')).filter(Boolean),pdf:row.PDF_GERADO==='SIM'};
 }
 function adminRcoPlan_(request,actor){
@@ -6316,7 +6319,7 @@ function adminRcoPlan_(request,actor){
   if(!row||!sameUnitScope_(row,scope)||dateText_(row.DATA_SERVICO)!==date)throw new Error('RCO fora do escopo informado.');
   var rco=loadJsonPayload_(row)||{};
   var peers=objectsFields_(s,['RCO_REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','STATUS']).filter(x=>sameUnitScope_(x,scope)&&dateText_(x.DATA_SERVICO)===date);
-  var rsds=objectsFields_(sheet_(P3_SHEET_ID,'RSD'),['REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','GUARNICAO','STATUS','RCO_REPORT_ID','SERVICE_ID','SEGMENTO','VERSAO','DRAFT_REVISION','PAYLOAD_HASH']).filter(x=>sameUnitScope_(x,scope)&&dateText_(x.DATA_SERVICO)===date);
+  var rsds=objectsFields_(sheet_(P3_SHEET_ID,'RSD'),['REPORT_ID','DATA_SERVICO','INICIADO_EM','BATALHAO','COMPANHIA','GUARNICAO','STATUS','RCO_REPORT_ID','SERVICE_ID','SEGMENTO','VERSAO','DRAFT_REVISION','PAYLOAD_HASH','EDIT_LEASE_UNTIL']).filter(x=>sameUnitScope_(x,scope)&&resolveExistingOperationalDate_(x.DATA_SERVICO,x.INICIADO_EM)===date);
   var plan=adminRcoEligibility_(row,rco,rsds,peers,Date.now());
   var ops=[],pkg=null;
   if(plan.eligible){
@@ -6335,8 +6338,10 @@ function adminRcoPlan_(request,actor){
   }
   plan.eligible=plan.errors.length===0;
   var fp=pkg?rcoConsolidateFingerprint_(pkg,id):'';
+  var competing=objectsFields_(sheet_(P3_SHEET_ID,'RCO'),['REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','STATUS']).filter(x=>sameUnitScope_(x,scope)&&dateText_(x.DATA_SERVICO)===date&&String(x.STATUS||'')==='ATIVO'&&String(x.REPORT_ID)!==id);
+  if(competing.length){plan.errors.push('P3_OUTRO_RCO_ATIVO_NO_PERIODO');plan.eligible=false;}
   var existing=findOne_(sheet_(P3_SHEET_ID,'RCO'),'REPORT_ID',id);
-  if(existing&&(!fp||String(row.P3_CONSOLIDATE_FP||'')!==fp)){plan.errors.push('P3_EXISTENTE_EXIGE_RECONCILIACAO');plan.eligible=false;}
+  if(existing&&(!fp||String(row.P3_CONSOLIDATE_FP||'')!==fp||String(row.P3_CONSOLIDATE_INTEGRAL||'')!=='SIM')){plan.errors.push('P3_EXISTENTE_EXIGE_RECONCILIACAO');plan.eligible=false;}
   plan.reportId=id;plan.data=date;plan.batalhao=scope.batalhao;plan.companhia=scope.companhia;plan.revision=Number(row.REVISAO||0);plan.responsavel=String(row.RESPONSAVEL_NOME||'');
   plan.alreadyIntegral=!!(existing&&fp&&String(row.P3_CONSOLIDATE_FP)===fp&&row.P3_CONSOLIDATE_INTEGRAL==='SIM'&&row.P3_CONSOLIDADO==='SIM');
   plan.digest=hash_(JSON.stringify({id:id,rev:plan.revision,payloadHash:String(row.PAYLOAD_HASH||''),status:row.STATUS,pdf:plan.pdf,actor:actor.matricula,rsds:rsds.map(x=>[x.REPORT_ID,x.STATUS,x.VERSAO,x.DRAFT_REVISION,x.PAYLOAD_HASH,x.RCO_REPORT_ID]),fp:fp,errors:plan.errors}));
