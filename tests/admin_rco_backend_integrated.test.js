@@ -67,3 +67,23 @@ test('actual backend: foreign-date operation in saved RCO cannot be reassigned o
  const p=f.preview();assert.equal(p.plan.eligible,false,JSON.stringify(p.plan));assert.match(p.plan.errors.join(';'),/RCO_OPERATION_CONFLICT|RCO_POD_CONFLICT/);
  assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);assert.equal(JSON.stringify(f.db.OPERACOES),before);assert.equal(JSON.stringify(f.db.POD_EXECUCAO),beforePod);
 });
+
+test('foreign operation repair: exact reference only, original records untouched, PDF invalidated and full snapshot retained',()=>{
+ const f=sandbox(),draft=f.db.RCO_RASCUNHOS[0],r=JSON.parse(draft.PAYLOAD_JSON),oid='op-foreign',owner='cpu-foreign',rid='rsd-foreign',date='2025-12-31';
+ f.db.OPERACOES=[{REGISTRO_ID:oid,DATA:date,BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',GUARNICAO_RESPONSAVEL:'GTTRAN 01',OPERACAO:'TESTE',STATUS_REGISTRO:'OPERACAO_FINALIZADA',OP_WRITE_STATUS:'COMPLETE',RSD_REPORT_ID:rid,VERSAO_ORIGEM:1}];
+ f.db.POD_EXECUCAO=[{REGISTRO_ID:oid,RCO_REPORT_ID:owner,DATA:date,BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',GUARNICAO:'GTTRAN 01'}];
+ f.db.RCO=[{REPORT_ID:owner,DATA_SERVICO:date,BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',STATUS:'ATIVO'}];
+ f.db.RSD.push({REPORT_ID:rid,DATA_SERVICO:date,BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',STATUS:'INCLUIDO_RCO'});
+ r.operacoes=[{id:oid,guarnicao:'GTTRAN 01',knownOperationVersion:'1',knownPodFingerprint:f.s.operationPodFingerprint_(f.db.POD_EXECUCAO[0])}];
+ r.state.rcoLinkedRecords=[{id:oid,kind:'operacao'}];r.state.importedRecordIds=[oid,'keep'];r.state.importedReportIds=[oid,'keep'];
+ draft.PAYLOAD_JSON=JSON.stringify(r);draft.PAYLOAD_HASH=f.s.hash_(draft.PAYLOAD_JSON);
+ const before=JSON.stringify([f.db.OPERACOES,f.db.POD_EXECUCAO,f.db.RCO,f.db.RSD,f.db.PRODUCAO]);
+ const request={...f.request,operationId:oid};const p=f.s.adminRcoForeignOperationRepair_({...request,dryRun:true}).plan;
+ assert.equal(p.eligible,true,JSON.stringify(p));assert.equal(f.writes.length,0);
+ const out=f.s.adminRcoForeignOperationRepair_({...request,dryRun:false,digest:p.digest,motivo:'TESTE',confirmacao:'REMOVER_REFERENCIA_FORA_DATA'});assert.equal(out.revision,8);
+ const saved=f.db.RCO_RASCUNHOS[0],v=JSON.parse(saved.PAYLOAD_JSON);
+ assert.equal(saved.PDF_GERADO,'NAO');assert.equal(saved.RESPONSAVEL_NOME,'ORIGINAL');assert.equal(v.operacoes.length,0);assert.deepEqual(v.state.importedRecordIds,['keep']);assert.deepEqual(v.state.importedReportIds,['keep']);assert.equal(v.state.rcoLinkedRecords.length,0);
+ assert.equal(JSON.stringify(v.state.guarnicoes),JSON.stringify(r.state.guarnicoes));assert.equal(JSON.stringify([f.db.OPERACOES,f.db.POD_EXECUCAO,f.db.RCO,f.db.RSD,f.db.PRODUCAO]),before);
+ assert.equal(JSON.parse(f.db.AUDITORIA_VERSOES[0].SNAPSHOT_JSON).originalPayload.operacoes[0].id,oid);
+ assert.throws(()=>f.s.adminRcoForeignOperationRepair_({...request,dryRun:false,digest:p.digest,motivo:'TESTE',confirmacao:'REMOVER_REFERENCIA_FORA_DATA'}),/PLANO_DESATUALIZADO/);
+});
