@@ -56,3 +56,14 @@ test('actual backend: simulated failure after production write cannot close or m
  assert.ok(!f.db.AUDITORIA_VERSOES.some(x=>x.ACAO==='ADMIN_CONSOLIDADO_ENCERRADO'));
  assert.equal(f.preview().plan.eligible,false);
 });
+
+test('actual backend: foreign-date operation in saved RCO cannot be reassigned or consolidated',()=>{
+ const f=sandbox(),draft=f.db.RCO_RASCUNHOS[0],r=JSON.parse(draft.PAYLOAD_JSON);
+ r.operacoes=[{id:'op-previous-day',guarnicao:'GTTRAN 01',nome:'OPERACAO FICTICIA',knownPodFingerprint:'test',knownOperationVersion:'1'}];
+ draft.PAYLOAD_JSON=JSON.stringify(r);
+ f.db.OPERACOES=[{REGISTRO_ID:'op-previous-day',DATA:'2025-12-31',BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',STATUS_REGISTRO:'OPERACAO_FINALIZADA',RSD_REPORT_ID:'rsd-previous',SERVICE_ID:'svc-previous'}];
+ f.db.POD_EXECUCAO=[{REGISTRO_ID:'op-previous-day',RCO_REPORT_ID:'cpu-previous',DATA:'2025-12-31',BATALHAO:'BPRv',COMPANHIA:'3ª CPRv',GUARNICAO:'GTTRAN 01'}];
+ const before=JSON.stringify(f.db.OPERACOES),beforePod=JSON.stringify(f.db.POD_EXECUCAO);
+ const p=f.preview();assert.equal(p.plan.eligible,false,JSON.stringify(p.plan));assert.match(p.plan.errors.join(';'),/RCO_OPERATION_CONFLICT|RCO_POD_CONFLICT/);
+ assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);assert.equal(JSON.stringify(f.db.OPERACOES),before);assert.equal(JSON.stringify(f.db.POD_EXECUCAO),beforePod);
+});
