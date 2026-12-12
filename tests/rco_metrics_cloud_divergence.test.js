@@ -181,7 +181,9 @@ const guard = upsert.indexOf('if(!old&&data){');
 assert.ok(guard > 0);
 assert.ok(upsert.indexOf('existing:true', guard) > guard);
 assert.ok(html.includes('if(r&&r.existing&&r.reportId)'));
-assert.ok(html.includes('claimRcoDraft({reportId:r.reportId}'));
+assert.ok(html.includes('const selected={reportId:r.reportId,batalhao:r.batalhao,companhia:r.companhia,data:'));
+assert.ok(html.includes('claimRcoDraft(selected,false,false,token,{uniqueness:true})'));
+assert.ok(!html.includes('claimRcoDraft({reportId:r.reportId}'), 'the canonical report must never be claimed with only its identifier');
 
 function canonicalSwitch(old, peerId) {
   if (!old && peerId) return { existing: true, reportId: peerId, wrote: false };
