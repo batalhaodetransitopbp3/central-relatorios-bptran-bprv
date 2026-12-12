@@ -88,3 +88,17 @@ test('normal tests cannot silently authorize a production release',()=>{
  assert.equal(result.productionRelease,'NO_GO');
  assert.equal(result.productionDeployExecuted,false);
 });
+
+// Separate policy proposal: no automatic activation, no operational deployment.
+test('PR59 exact six-file candidate requires matching admin activation; rejects extra or altered changes',()=>{
+ const digest='39fbb23071fbdb43aeaac30a11031bb20ae23cf33d13154d5ed4bc71b18ea611',paths=[["apps_script_v10.gs","M"],["gas_deploy/Código.js","M"],["gestao_sistema.html","M"],["docs/ADMIN_RCO_CONSOLIDACAO.md","A"],["tests/admin_rco_backend_integrated.test.js","A"],["tests/admin_rco_consolidacao.test.js","A"]];
+ const entries=paths.map(([source,status])=>({source,destination:source,status,oldMode:status==='A'?'000000':'100644',newMode:'100644'}));
+ const f=(e,d,a)=>guard.evaluatePinnedRelease(e,d,a);
+ assert.equal(f(entries,digest,'').result,'BLOCKED');
+ assert.equal(f(entries,'0'.repeat(64),digest).result,'BLOCKED');
+ assert.equal(f(entries,digest,'0'.repeat(64)).result,'BLOCKED');
+ assert.equal(f([...entries,entries[0]],digest,digest).result,'BLOCKED');
+ assert.equal(f(entries.map((e,i)=>i===0?{...e,newMode:'100755'}:e),digest,digest).result,'BLOCKED');
+ assert.equal(f(entries.map((e,i)=>i===0?{...e,destination:'other.gs'}:e),digest,digest).result,'BLOCKED');
+ const ok=f(entries,digest,digest);assert.equal(ok.result,'ALLOW_PINNED_RELEASE_REVIEW');assert.equal(ok.releaseAllowed,false);assert.equal(ok.productionDeployExecuted,false);assert.equal(ok.historicalR163,'NO_GO_NOT_INDEPENDENTLY_ATTESTED');
+});

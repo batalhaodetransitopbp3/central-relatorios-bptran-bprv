@@ -38,6 +38,11 @@ const PINNED_RCO_SCOPE_PATHS=new Map([
  ['tests/rco_metrics_cloud_divergence.test.js','M']
 ]);
 
+// PR #59: exact administrative RCO candidate. Still requires independent
+// release preparation and explicit administrative activation of this digest.
+const PINNED_ADMIN_RCO_DIGEST='39fbb23071fbdb43aeaac30a11031bb20ae23cf33d13154d5ed4bc71b18ea611';
+const PINNED_ADMIN_RCO_PATHS=new Map([["apps_script_v10.gs","M"],["gas_deploy/Código.js","M"],["gestao_sistema.html","M"],["docs/ADMIN_RCO_CONSOLIDACAO.md","A"],["tests/admin_rco_backend_integrated.test.js","A"],["tests/admin_rco_consolidacao.test.js","A"]]);
+
 const BASE_RE=/^[a-f0-9]{40,64}$/i;
 const PERMITTED_EXACT=new Set([
   '.gitignore',
@@ -160,7 +165,9 @@ function evaluatePinnedRelease(entries,digest,activation){
    new Set(entries.map(e=>e?.source)).size===PINNED_RSD_HOTFIX_PATHS.size&&entries.every(e=>PINNED_RSD_HOTFIX_PATHS.get(e?.source)===e?.status);
  const isRcoScope=digest===PINNED_RCO_SCOPE_DIGEST&&Array.isArray(entries)&&entries.length===PINNED_RCO_SCOPE_PATHS.size&&
    new Set(entries.map(e=>e?.source)).size===PINNED_RCO_SCOPE_PATHS.size&&entries.every(e=>PINNED_RCO_SCOPE_PATHS.get(e?.source)===e?.status);
- if(!Array.isArray(entries)||(!isLegacy&&!isRsd&&!isRcoScope)||
+ const isAdminRco=digest===PINNED_ADMIN_RCO_DIGEST&&Array.isArray(entries)&&entries.length===PINNED_ADMIN_RCO_PATHS.size&&
+   new Set(entries.map(e=>e?.source)).size===PINNED_ADMIN_RCO_PATHS.size&&entries.every(e=>PINNED_ADMIN_RCO_PATHS.get(e?.source)===e?.status);
+ if(!Array.isArray(entries)||(!isLegacy&&!isRsd&&!isRcoScope&&!isAdminRco)||
     ordinary.reason==='UNSAFE_GIT_FILE_MODE_OR_CHANGE_TYPE'||
     !entries.every(e=>e&&['A','M'].includes(e.status)&&e.source===e.destination&&
        validPath(e.source)&&e.newMode==='100644'&&
