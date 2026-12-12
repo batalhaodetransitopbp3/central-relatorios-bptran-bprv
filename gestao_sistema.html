@@ -420,6 +420,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
   $('adminRcoStart').value=$('data').value;
   $('adminRcoEnd').value=$('data').value;
   function adminRcoInvalidate(){adminRcoPlans=[];$('adminRcoApply').disabled=true;}
+  function adminRcoFreeze(on){$('adminRcoCandidates').querySelectorAll('input').forEach(x=>x.disabled=on);['adminRcoStart','adminRcoEnd','adminRcoAll'].forEach(id=>$(id).disabled=on);}
   $('adminRcoList').onclick=async()=>{
     if(!session||!token())return;
     adminRcoInvalidate();adminRcoItems=[];$('adminRcoPreview').disabled=true;
@@ -437,7 +438,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
     if(!session||!token())return;
     const ids=Array.from($('adminRcoCandidates').querySelectorAll('input:checked')).map(e=>adminRcoItems[Number(e.value)]).filter(Boolean);
     if(!ids.length){alert('Selecione RCOs para a prévia.');return}
-    $('adminRcoList').disabled=true;$('adminRcoPreview').disabled=true;
+    $('adminRcoList').disabled=true;$('adminRcoPreview').disabled=true;adminRcoFreeze(true);
     const out=$('adminRcoOut');out.textContent='Consultando...';
     try{
       for(const x of ids){
@@ -446,7 +447,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
       }
       out.textContent=adminRcoPlans.map(p=>p.data+' · '+p.companhia+' · '+p.responsavel+' · '+p.origins+' RSD(s) · VTRs '+p.vtrs.join(', ')+' · '+(p.eligible?(p.pdf?'APTO A CONSOLIDAR E ENCERRAR':'APTO A CONSOLIDAR, PDF PENDENTE'):p.errors.join('; '))).join('\n')||'Nenhum RCO encontrado.';
       $('adminRcoApply').disabled=!adminRcoPlans.some(p=>p.eligible);
-    }catch(e){adminRcoInvalidate();out.textContent=String(e.message||e)}finally{$('adminRcoList').disabled=false;$('adminRcoPreview').disabled=false;}
+    }catch(e){adminRcoInvalidate();out.textContent=String(e.message||e)}finally{$('adminRcoList').disabled=false;$('adminRcoPreview').disabled=false;adminRcoFreeze(false);}
   };
   $('adminRcoApply').onclick=async()=>{
     if(!session||!token())return;
@@ -454,14 +455,14 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
     if(!plans.length)return;
     const motivo=prompt('Motivo da intervenção administrativa:','');if(!motivo||!motivo.trim())return;
     if(!confirm('Consolidar '+plans.length+' RCO(s) da prévia? Apenas os com PDF já registrado serão encerrados.'))return;
-    $('adminRcoApply').disabled=true; $('adminRcoPreview').disabled=true;$('adminRcoList').disabled=true;
+    $('adminRcoApply').disabled=true; $('adminRcoPreview').disabled=true;$('adminRcoList').disabled=true;adminRcoFreeze(true);
     const out=$('adminRcoOut');out.textContent='';
     try{
       for(const p of plans){
         try{const r=await CentralCloud.submitForm('admin-rco-consolidar',{reportId:p.reportId,data:p.data,batalhao:p.batalhao,companhia:p.companhia,autorMatricula:session.matricula,dryRun:false,digest:p.digest,motivo:motivo.trim(),confirmacao:'CONSOLIDAR_RCO'},token(),{popup:false,timeout:180000,tokenKind:'comando'});out.textContent+=p.data+' · '+p.companhia+' · '+r.message+'\n';}
         catch(e){out.textContent+=p.data+' · '+p.companhia+' · NÃO CONFIRMADO: '+String(e.message||e)+'\n';break;}
       }
-    }finally{adminRcoPlans=[];$('adminRcoPreview').disabled=false;$('adminRcoList').disabled=false;}
+    }finally{adminRcoPlans=[];$('adminRcoPreview').disabled=false;$('adminRcoList').disabled=false;adminRcoFreeze(false);}
   };
   saveSession(readSession());
   if(session&&token()){load();loadFeedback();loadRetificacoes()}

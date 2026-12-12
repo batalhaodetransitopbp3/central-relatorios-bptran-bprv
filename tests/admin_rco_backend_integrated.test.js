@@ -47,3 +47,12 @@ test('actual backend: no PDF means integral P3 but no closure',()=>{
 test('actual backend: pending source after preview makes zero writes',()=>{
  const f=sandbox(),p=f.preview();assert.equal(p.plan.eligible,true);f.db.RSD[0].STATUS='AGUARDANDO_ANALISE';assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);assert.equal(f.locks.active,false);
 });
+
+test('actual backend: simulated failure after production write cannot close or mark integral',()=>{
+ const f=sandbox(),p=f.preview();assert.equal(p.plan.eligible,true);const append=f.s.rcoAppendRows_;
+ f.s.rcoAppendRows_=(sheet,rows,perf)=>{if(sheet==='RCO_ORIGENS')throw Error('simulated write interruption');return append(sheet,rows,perf)};
+ assert.throws(()=>f.apply(p.plan.digest),/simulated write interruption/);
+ const d=f.db.RCO_RASCUNHOS[0];assert.equal(d.STATUS,'EM_ANDAMENTO');assert.equal(d.P3_CONSOLIDATE_INTEGRAL,'NAO');assert.equal(d.ENCERRADO,'NAO');assert.equal(f.locks.active,false);
+ assert.ok(!f.db.AUDITORIA_VERSOES.some(x=>x.ACAO==='ADMIN_CONSOLIDADO_ENCERRADO'));
+ assert.equal(f.preview().plan.eligible,false);
+});
