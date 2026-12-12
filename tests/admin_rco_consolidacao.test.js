@@ -33,7 +33,7 @@ test('real finish routine: nonintegral never closes; confirmed PDF closes; missi
   const a={plan:{pdf,responsavel:'ORIGINAL',digest:'d',batalhao:'BPRv',companhia:'3ª CPRv'},actor:{matricula:'000.000-0',nome:'ADMIN TESTE'}};
   const result=()=>c.adminRcoFinish_(a,{},'r',{pdfGerado:flags},{},{version:2});
   if(!integral){assert.throws(result,/nao integral/);assert.equal(closes,0);assert.equal(audits.length,0);return;}
-  const out=result();assert.equal(out.encerrado,pdf&&flags);assert.equal(closes,pdf&&flags?1:0);assert.equal(audits[0][4],'ADMIN TESTE');assert.equal(audits[0][7].responsavelOriginal,'ORIGINAL');
+  const out=result();assert.equal(out.encerrado,pdf&&flags);assert.equal(closes,pdf&&flags?1:0);assert.equal(audits[0][5],'ADMIN TESTE');assert.equal(audits[0][8].responsavelOriginal,'ORIGINAL');
  }
  run(false,true,true);run(true,false,true);run(true,true,false);run(true,true,true);
 });
@@ -43,5 +43,5 @@ test('package projection preserves original input and identifies admin only in o
  const r=fixture().rco;r.cpu=[{nome:'CPU ORIGINAL'}];r.responsavelRco={nome:'ORIGINAL'};r.consolidacaoResponsavel={nome:'ORIGINAL'};r.operacoes=[];r.state.guarnicoes.a.metrics={'abordagens::pessoas':12};
  const before=JSON.stringify(r);const p=c.adminRcoBuildPackage_(r,{matricula:'000.000-0',nome:'ADMIN TESTE',postoGrad:'TEN'},[]);
  assert.equal(JSON.stringify(r),before);assert.equal(p.rco.responsavelRco.nome,'ORIGINAL');assert.equal(p.rco.cpu[0].nome,'CPU ORIGINAL');assert.equal(p.rco.consolidacaoResponsavel.nome,'ADMIN TESTE');
- assert.equal(p.estatisticaP3.producao.length,48);assert.equal(p.estatisticaP3.producao.find(x=>x.indicadorCodigo==='pessoas').quantidade,12);
+ assert.equal(p.estatisticaP3.producao.length,49);assert.equal(p.estatisticaP3.producao.find(x=>x.indicadorCodigo==='pessoas').quantidade,12);
 });
