@@ -29,6 +29,15 @@ const PINNED_RSD_HOTFIX_PATHS=new Map([
  ["tests/service_start_window.test.js",'M']
 ]);
 
+// PR #57: exact RCO frontend scope hotfix. Requires independent admin activation.
+const PINNED_RCO_SCOPE_DIGEST='0c68998601c4b3be6cacba95933b025f88e1f5bc4e1e3cdfc090a7427b507f21';
+const PINNED_RCO_SCOPE_PATHS=new Map([
+ ['relatorio_cpu.html','M'],
+ ['relatorio_cpu_ios.html','M'],
+ ['tests/rco_existing_scope_regression.test.js','A'],
+ ['tests/rco_metrics_cloud_divergence.test.js','M']
+]);
+
 const BASE_RE=/^[a-f0-9]{40,64}$/i;
 const PERMITTED_EXACT=new Set([
   '.gitignore',
@@ -149,7 +158,9 @@ function evaluatePinnedRelease(entries,digest,activation){
  const isLegacy=digest===PINNED_RELEASE_DIGEST&&Array.isArray(entries)&&entries.length===51;
  const isRsd=digest===PINNED_RSD_HOTFIX_DIGEST&&Array.isArray(entries)&&entries.length===PINNED_RSD_HOTFIX_PATHS.size&&
    new Set(entries.map(e=>e?.source)).size===PINNED_RSD_HOTFIX_PATHS.size&&entries.every(e=>PINNED_RSD_HOTFIX_PATHS.get(e?.source)===e?.status);
- if(!Array.isArray(entries)||(!isLegacy&&!isRsd)||
+ const isRcoScope=digest===PINNED_RCO_SCOPE_DIGEST&&Array.isArray(entries)&&entries.length===PINNED_RCO_SCOPE_PATHS.size&&
+   new Set(entries.map(e=>e?.source)).size===PINNED_RCO_SCOPE_PATHS.size&&entries.every(e=>PINNED_RCO_SCOPE_PATHS.get(e?.source)===e?.status);
+ if(!Array.isArray(entries)||(!isLegacy&&!isRsd&&!isRcoScope)||
     ordinary.reason==='UNSAFE_GIT_FILE_MODE_OR_CHANGE_TYPE'||
     !entries.every(e=>e&&['A','M'].includes(e.status)&&e.source===e.destination&&
        validPath(e.source)&&e.newMode==='100644'&&
