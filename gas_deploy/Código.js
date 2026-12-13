@@ -5610,6 +5610,20 @@ function rcoConsolidateStableId_(preferred,fallbackKey){
   if(p)return p;
   return 'k:'+hash_(String(fallbackKey||''));
 }
+/* Several received segments of the same service/team are one guarnicao.
+ * Keep separate services distinct and preserve the legacy count when lineage
+ * metadata is absent; source-count and production-count are not interchangeable. */
+function rcoConsolidateCountGuarnicoes_(origens){
+  var seen=Object.create(null),count=0;
+  (Array.isArray(origens)?origens:[]).forEach(function(o){
+    o=o||{};
+    var service=String(o.serviceId||'').trim(),team=String(o.guarnicao||'').trim().toUpperCase();
+    if(!service||!team){count++;return;}
+    var key=JSON.stringify([service,team]);
+    if(!seen[key]){seen[key]=true;count++;}
+  });
+  return count;
+}
 function rcoConsolidateProjectWrites_(pkg,reportId,opts){
   opts=opts||{};
   var fp=!!opts.forFingerprint;
@@ -5621,7 +5635,7 @@ function rcoConsolidateProjectWrites_(pkg,reportId,opts){
     REPORT_ID:rid,DATA_SERVICO:dataServico,BATALHAO:batt,COMPANHIA:comp,
     INICIO:periodo.inicio||'',TERMINO:periodo.termino||periodo.fim||'',HORARIO_SERVICO:periodo.horario||rco.horarioServico||'',
     SCHEMA_VERSION:Number(pkg.schemaVersion||rco.schemaVersion||2),STATUS:'ATIVO',
-    QUANTIDADE_GUARNICOES:(rco.rcoOrigens||[]).length||'',OBSERVACOES:rcoFpStr_(rco.observacoes),ORIGEM:'RCO',
+    QUANTIDADE_GUARNICOES:rcoConsolidateCountGuarnicoes_(rco.rcoOrigens)||'',OBSERVACOES:rcoFpStr_(rco.observacoes),ORIGEM:'RCO',
     MODO_CONSOLIDACAO:rco.semGuarnicaoCpu?'SEM_CPU':'CPU',
     CONSOLIDADOR_MATRICULA:normMat_(cons.matricula||''),CONSOLIDADOR_POSTO_GRAD:rcoFpStr_(cons.postoGrad),
     CONSOLIDADOR_NOME:rcoFpStr_(cons.nome),CONSOLIDADOR_TURNO:rcoFpStr_(cons.turno)

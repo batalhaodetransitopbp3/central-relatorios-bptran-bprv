@@ -104,6 +104,7 @@ test('received passage: both segments are included; historical status and produc
  const out=f.apply(p.plan.digest);assert.equal(out.p3Consolidado,true);
  assert.equal(f.db.RSD.find(x=>x.REPORT_ID==='rsd-parent').STATUS,'ENCERRADO_PASSAGEM');
  assert.equal(f.db.RCO_ORIGENS.length,2);
+ assert.equal(f.db.RCO[0].QUANTIDADE_GUARNICOES,1);
  assert.equal(f.db.PRODUCAO.filter(x=>x.REPORT_ID===f.id).length,49);
 });
 test('received passage must be canonical: reject wrong date/unit, unreceived or missing segment',()=>{
@@ -134,4 +135,12 @@ test('status reconciliation rejects changed version, missing review identity and
   (o,x)=>o.companhia='foreign',
   (o,x)=>x.REVIEW_EM='2026-01-01T10:00:00Z'
  ]){const f=passageFixture(),d=f.db.RCO_RASCUNHOS[0],r=JSON.parse(d.PAYLOAD_JSON),o=r.rcoOrigens[1],x=f.db.RSD[0];Object.assign(o,{status:'AGUARDANDO_ANALISE',data:x.DATA_SERVICO,batalhao:x.BATALHAO,companhia:x.COMPANHIA,snapshotAt:'2026-01-02T10:00:00Z'});Object.assign(x,{STATUS:'DEFERIDO',REVIEW_STATUS:'DEFERIDO',REVIEW_AUTOR_MATRICULA:'000.000-0',REVIEW_AUTOR_NOME:'ADMIN TESTE',REVIEW_EM:'2026-01-03T10:00:00Z'});change(o,x);d.PAYLOAD_JSON=JSON.stringify(r);const p=f.preview();assert.equal(p.plan.eligible,false);assert.equal(f.writes.length,0);}
+});
+
+test('header counts same service and team once, retains separate services and legacy origins',()=>{
+ const f=sandbox();
+ const a={serviceId:'s1',guarnicao:'BASE 01',segmento:1};
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([a,{...a,guarnicao:' base 01 ',segmento:2},{...a,serviceId:'s2'}, {guarnicao:'BASE 02'}]),3);
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([{},{}]),2);
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([]),0);
 });
