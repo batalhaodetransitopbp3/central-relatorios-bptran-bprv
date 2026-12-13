@@ -107,6 +107,16 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
     </div>
     <pre id="dedupeOut" class="note" style="white-space:pre-wrap;max-height:42vh;overflow:auto;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f7fafc">Nenhum diagnóstico executado.</pre>
   </section>
+  <section class="card" id="adminRcoCard" hidden>
+    <h2>Consolidação administrativa de RCO</h2>
+    <p class="note">Selecione um período de até 31 dias. Apenas RCOs com todas as origens incorporadas, revisões atuais e sem pendências são elegíveis. A prévia é somente leitura. O PDF existente é exigido para encerrar.</p>
+    <div class="row"><label>Data inicial<input id="adminRcoStart" type="date"></label><label>Data final<input id="adminRcoEnd" type="date"></label></div>
+    <label><input id="adminRcoAll" type="checkbox" style="width:auto;min-height:auto"> Todas as companhias (desmarcado: unidade dos filtros superiores)</label>
+    <div class="actions"><button type="button" id="adminRcoList">Listar candidatos</button><button type="button" id="adminRcoPreview" disabled>Verificar selecionados</button><button type="button" class="warn" id="adminRcoApply" disabled>Consolidar elegíveis da prévia</button></div>
+    <div id="adminRcoCandidates" class="list"></div>
+    <div class="actions"><button type="button" id="adminRcoRepair">Corrigir referência de operação de outra data</button></div>
+    <pre id="adminRcoOut" class="note" style="white-space:pre-wrap"></pre>
+  </section>
 </main>
 
 <div id="modal" class="modal hidden"><div class="modalbox">
@@ -147,6 +157,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
   function saveSession(s){session=s;try{if(s)sessionStorage.setItem(SESSION_KEY,JSON.stringify(s));else sessionStorage.removeItem(SESSION_KEY)}catch(_){} renderSession()}
   function renderSession(){
     const st=$('sessionState'), out=$('btnLogout'), panel=$('panelCard'), list=$('listCard'), fb=$('fbCard'), retif=$('retifCard'), dedupe=$('dedupeCard');
+    $('adminRcoCard').hidden=!(session&&token());
     if(session&&token()){
       st.className='state ok';st.innerHTML='<strong>'+esc(session.nome||'')+'</strong> — '+esc(session.matricula||'')+' · Gestão de Sistema ativa';
       out.hidden=false; panel.hidden=false; list.hidden=false; if(fb)fb.hidden=false; if(retif)retif.hidden=false; if(dedupe)dedupe.hidden=false;
@@ -406,6 +417,76 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
   $('btnRsdDedupeDiag')?.addEventListener('click',()=>runDedupeDiag('rsd-service-dedupe-diagnose'));
   $('btnRcoDedupeSan')?.addEventListener('click',()=>runDedupeSanitize('rco-draft-dedupe-sanitize','RCO'));
   $('btnRsdDedupeSan')?.addEventListener('click',()=>runDedupeSanitize('rsd-service-dedupe-sanitize','RSD'));
+  let adminRcoPlans=[],adminRcoItems=[];
+  $('adminRcoStart').value=$('data').value;
+  $('adminRcoEnd').value=$('data').value;
+  function adminRcoInvalidate(){adminRcoPlans=[];$('adminRcoApply').disabled=true;}
+  function adminRcoFreeze(on){$('adminRcoCandidates').querySelectorAll('input').forEach(x=>x.disabled=on);['adminRcoStart','adminRcoEnd','adminRcoAll'].forEach(id=>$(id).disabled=on);}
+  $('adminRcoList').onclick=async()=>{
+    if(!session||!token())return;
+    adminRcoInvalidate();adminRcoItems=[];$('adminRcoPreview').disabled=true;
+    $('adminRcoCandidates').textContent='';const out=$('adminRcoOut');out.textContent='Consultando...';
+    try{
+      const r=await CentralCloud.submitForm('admin-rco-candidatos',{...dedupeScope(),inicio:$('adminRcoStart').value,fim:$('adminRcoEnd').value,todasUnidades:$('adminRcoAll').checked,autorMatricula:session.matricula},token(),{popup:false,timeout:90000,tokenKind:'comando'});
+      adminRcoItems=r.items||[];
+      adminRcoItems.forEach((x,i)=>{const el=document.createElement('label');el.className='item';const cb=document.createElement('input');cb.type='checkbox';cb.style.cssText='width:auto;min-height:auto';cb.value=String(i);cb.onchange=adminRcoInvalidate;el.append(cb,document.createTextNode(x.data+' · '+x.companhia+' · '+x.responsavel+' · rev '+x.revision+(x.pdf?' · PDF':' · sem PDF')+(x.passagem?' · passagem pendente':'')));$('adminRcoCandidates').append(el);});
+      out.textContent=adminRcoItems.length+' candidato(s). Selecione explicitamente os RCOs.';
+      $('adminRcoPreview').disabled=!adminRcoItems.length;
+    }catch(e){out.textContent=String(e.message||e)}
+  };
+  $('adminRcoPreview').onclick=async()=>{
+    adminRcoInvalidate();
+    if(!session||!token())return;
+    const ids=Array.from($('adminRcoCandidates').querySelectorAll('input:checked')).map(e=>adminRcoItems[Number(e.value)]).filter(Boolean);
+    if(!ids.length){alert('Selecione RCOs para a prévia.');return}
+    $('adminRcoList').disabled=true;$('adminRcoPreview').disabled=true;adminRcoFreeze(true);
+    const out=$('adminRcoOut');out.textContent='Consultando...';
+    try{
+      for(const x of ids){
+        const r=await CentralCloud.submitForm('admin-rco-consolidar',{data:x.data,batalhao:x.batalhao,companhia:x.companhia,reportId:x.reportId,autorMatricula:session.matricula,dryRun:true},token(),{popup:false,timeout:120000,tokenKind:'comando'});
+        adminRcoPlans.push(r.plan);
+      }
+      out.textContent=adminRcoPlans.map(p=>p.data+' · '+p.companhia+' · '+p.responsavel+' · '+p.origins+' RSD(s) · VTRs '+p.vtrs.join(', ')+' · '+(p.eligible?(p.pdf?'APTO A CONSOLIDAR E ENCERRAR':'APTO A CONSOLIDAR, PDF PENDENTE'):p.errors.join('; '))).join('\n')||'Nenhum RCO encontrado.';
+      $('adminRcoApply').disabled=!adminRcoPlans.some(p=>p.eligible);
+    }catch(e){adminRcoInvalidate();out.textContent=String(e.message||e)}finally{$('adminRcoList').disabled=false;$('adminRcoPreview').disabled=false;adminRcoFreeze(false);}
+  };
+  $('adminRcoApply').onclick=async()=>{
+    if(!session||!token())return;
+    const plans=adminRcoPlans.filter(p=>p.eligible);
+    if(!plans.length)return;
+    const motivo=prompt('Motivo da intervenção administrativa:','');if(!motivo||!motivo.trim())return;
+    if(!confirm('Consolidar '+plans.length+' RCO(s) da prévia? Apenas os com PDF já registrado serão encerrados.'))return;
+    $('adminRcoApply').disabled=true; $('adminRcoPreview').disabled=true;$('adminRcoList').disabled=true;adminRcoFreeze(true);
+    const out=$('adminRcoOut');out.textContent='';
+    try{
+      for(const p of plans){
+        try{const r=await CentralCloud.submitForm('admin-rco-consolidar',{reportId:p.reportId,data:p.data,batalhao:p.batalhao,companhia:p.companhia,autorMatricula:session.matricula,dryRun:false,digest:p.digest,motivo:motivo.trim(),confirmacao:'CONSOLIDAR_RCO'},token(),{popup:false,timeout:180000,tokenKind:'comando'});out.textContent+=p.data+' · '+p.companhia+' · '+r.message+'\n';}
+        catch(e){out.textContent+=p.data+' · '+p.companhia+' · NÃO CONFIRMADO: '+String(e.message||e)+'\n';break;}
+      }
+    }finally{adminRcoPlans=[];$('adminRcoPreview').disabled=false;$('adminRcoList').disabled=false;adminRcoFreeze(false);}
+  };
+  $('adminRcoRepair').onclick=async()=>{
+    if(!session||!token())return;
+    const picks=Array.from($('adminRcoCandidates').querySelectorAll('input:checked')).map(e=>adminRcoItems[Number(e.value)]).filter(Boolean);
+    if(picks.length!==1){alert('Selecione exatamente um RCO.');return}
+    adminRcoInvalidate();adminRcoFreeze(true);$('adminRcoRepair').disabled=true;$('adminRcoList').disabled=true;$('adminRcoPreview').disabled=true;
+    const x=picks[0],q={reportId:x.reportId,data:x.data,batalhao:x.batalhao,companhia:x.companhia,autorMatricula:session.matricula},out=$('adminRcoOut');
+    try{
+      const pre=await CentralCloud.submitForm('admin-rco-reparar-operacao',{...q,dryRun:true},token(),{popup:false,timeout:120000,tokenKind:'comando'});
+      const p=pre.plan;
+      if(p.errors.length||!p.candidates.length){out.textContent=p.errors.join('; ')||'Nenhuma referência inequivocamente incorreta localizada.';return}
+      const choices=p.candidates.map((c,i)=>(i+1)+': '+c.dataOriginal+' · '+c.guarnicao+' · '+c.nome).join('\n');
+      const choice=prompt('Selecione UMA referência para corrigir:\n'+choices,'1');if(choice===null)return;
+      const selected=p.candidates[Number(choice)-1];if(!selected)return;
+      const check=await CentralCloud.submitForm('admin-rco-reparar-operacao',{...q,operationId:selected.operationId,dryRun:true},token(),{popup:false,timeout:120000,tokenKind:'comando'});
+      if(!check.plan.eligible)throw Error(check.plan.errors.join('; ')||'Prévia não elegível.');
+      const motivo=prompt('Motivo da correção administrativa:','');if(!motivo||!motivo.trim())return;
+      if(!confirm('Remover apenas a referência '+selected.nome+' de '+selected.dataOriginal+' do RCO de '+x.data+'? O original permanece no P3. O PDF do RCO atual precisará ser regenerado.'))return;
+      const result=await CentralCloud.submitForm('admin-rco-reparar-operacao',{...q,operationId:selected.operationId,dryRun:false,digest:check.plan.digest,motivo:motivo.trim(),confirmacao:'REMOVER_REFERENCIA_FORA_DATA'},token(),{popup:false,timeout:180000,tokenKind:'comando'});
+      out.textContent=result.message;
+    }catch(e){out.textContent=String(e.message||e)}
+    finally{adminRcoInvalidate();adminRcoFreeze(false);$('adminRcoRepair').disabled=false;$('adminRcoList').disabled=false;$('adminRcoPreview').disabled=false;}
+  };
   saveSession(readSession());
   if(session&&token()){load();loadFeedback();loadRetificacoes()}
 })();

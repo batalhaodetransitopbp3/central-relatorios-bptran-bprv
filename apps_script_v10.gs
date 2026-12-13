@@ -286,6 +286,15 @@ function doPost(e) {
       // O RCO usa a credencial validada no ingresso; não pedir nova Chave P3 durante a consolidação.
       assertToken_(token, 'coord');
       out = rcoSupplementalUpsert_(payload);
+    } else if (action === 'admin-rco-reparar-operacao') {
+      assertToken_(token, 'comando');
+      out = adminRcoForeignOperationRepair_(payload);
+    } else if (action === 'admin-rco-candidatos') {
+      assertToken_(token, 'comando');
+      out = adminRcoCandidates_(payload);
+    } else if (action === 'admin-rco-consolidar') {
+      assertToken_(token, 'comando');
+      out = adminRcoConsolidar_(payload);
     } else if (action === 'rco-consolidate-final') {
       assertToken_(token, 'coord');
       out = rcoConsolidateFinal_(payload);
@@ -6252,10 +6261,207 @@ function rcoSupplementalUpsert_(payload) {
   try{return rcoSupplementalUpsertBody_(payload,{});}
   finally{lock.releaseLock();}
 }
-function rcoConsolidateFinal_(payload) {
+function adminRcoBuildPackage_(rco,actor,ops){
+  // Same statistical projection as the RCO client. Source: relatorio_cpu.html.
+  const SOMATORIO=[["apreensoes-veiculos-recolhimentos", "APREENSÕES DE VEÍCULOS (RECOLHIMENTOS)", [["motocicletas", "MOTOCICLETAS"], ["ciclomotores", "CICLOMOTORES"], ["automoveis", "AUTOMÓVEIS"], ["outros", "OUTROS"]]], ["remocoes-sinistros", "REMOÇÕES DECORRENTES DE SINISTROS DE TRÂNSITO", [["motocicletas", "MOTOCICLETAS"], ["ciclomotores", "CICLOMOTORES"], ["automoveis", "AUTOMÓVEIS"], ["outros", "OUTROS"]]], ["sinistros-sem-embriaguez", "SINISTROS (SEM EMBRIAGUEZ)", [["c-vitimas", "C/ VÍTIMAS (TODOS)"], ["s-vitimas-s-cnh", "S/ VÍTIMAS (S/ CNH)"], ["s-vitimas-menores", "S/ VÍTIMAS (MENORES)"], ["s-vitimas-vtr-pmpb", "S/ VÍTIMAS (VTR PMPB)"], ["atropelamentos", "ATROPELAMENTOS"], ["outros", "OUTROS"]]], ["sinistros-embriaguez", "SINISTROS POR EMBRIAGUEZ", [["c-vitimas", "C/ VÍTIMAS"], ["s-vitimas", "S/ VÍTIMAS"], ["atropelamentos", "ATROPELAMENTOS"], ["outros", "OUTROS"]]], ["acionamentos", "ACIONAMENTOS", [["bsts", "BST’s"], ["reboque-outras-unidades", "REBOQUE para outras unidade"], ["vtr-bst-apoio", "VTRs de BST em apoio a outras unidades (ou órgãos)"]]], ["notificacoes", "NOTIFICAÇÕES", [["art-165", "ART. 165"], ["art-165-a", "ART. 165-A"], ["art-230-xi", "ART. 230 XI"], ["demais-aits-com-abordagem", "DEMAIS AITs COM ABORDAGEM"], ["aits-sem-abordagem", "AITs SEM ABORDAGEM"], ["total-aits", "TOTAL DE AITs LAVRADOS"]]], ["sem-grupo", "", [["cnhs-recolhidas", "CNH’s RECOLHIDAS"], ["testes-etilometro", "QUANTIDADE DE TESTE DE ETILÔMETRO REALIZADOS"]]], ["apreensoes", "APREENSÕES", [["armas", "ARMAS"], ["drogas", "DROGAS"], ["menores", "MENORES"], ["siva-r", "SIVA-R"], ["sinais", "SINAIS"]]], ["prisoes", "PRISÕES", [["embriaguez", "EMBRIAGUEZ NO TRÂNSITO"], ["sinistro", "SINISTRO DE TRÂNSITO"], ["armas", "PORTE/POSSE ARMAS"], ["drogas", "PORTE/POSSE DROGAS"], ["mandado", "MANDADO DE PRISÃO"], ["siva-r", "SIVA-R"], ["sinais", "SINAIS"], ["tco-sasp", "TCO - SASP"], ["outros", "OUTROS"]]], ["abordagens", "ABORDAGENS", [["pessoas", "PESSOAS"], ["motocicletas", "MOTOCICLETAS"], ["ciclomotores", "CICLOMOTORES"], ["automoveis", "AUTOMÓVEIS"], ["outros", "OUTROS"], ["checkpoints", "CHECK POINTS / BLITZ"]]]];
+  function p3MoneyNumber(v){const s=String(v??'').trim();if(!s)return 0;const clean=s.replace(/[^0-9,.-]/g,'').replace(/\./g,'').replace(',','.');const n=Number(clean);return Number.isFinite(n)?n:0}
+  function p3SplitBrandModel(raw){const s=String(raw||'').trim();if(!s)return {marca:'',modelo:''};const p=s.split('/');return p.length>1?{marca:p.shift().trim(),modelo:p.join('/').trim()}:{marca:'',modelo:s}}
+  function p3VehicleClass(v){const s=String(v||'').toUpperCase();if(s.includes('ADULTER'))return {detalhada:'ADULTERACAO',legado:'ADULTERACAO',recuperado:false};if(s.includes('CLONE'))return {detalhada:'CLONE',legado:'SINAIS',recuperado:true};if(s.includes('SIVA'))return {detalhada:'SIVA-R',legado:'SIVA-R',recuperado:true};return {detalhada:'NAO_INFORMADO',legado:'',recuperado:false}}
+  function p3ProductionRows(rco,data,u){const rows=[];const gs=Object.values(rco?.state?.guarnicoes||{});for(const g of gs){for(const [grupoCodigo,grupoNome,itens] of (typeof SOMATORIO!=='undefined'?SOMATORIO:[])){for(const [indicadorCodigo,indicadorNome] of itens){rows.push({registroId:`prod-${rco?.state?.reportId||'rco'}-${g.id||'gu'}-${grupoCodigo}-${indicadorCodigo}`,reportId:rco?.state?.reportId||'',dataServico:data,batalhao:u.batalhao,companhia:u.companhia,guarnicao:g.nome||g.id||'',grupoCodigo,grupoNome,indicadorCodigo,indicadorNome,quantidade:Number(g.metrics?.[`${grupoCodigo}::${indicadorCodigo}`]||0),origemRelatorio:'RCO',origemRegistroId:g.id||''})}}}return rows}
+  function p3VehicleRows(rco,data,u){return (rco?.veiculosRecuperados||[]).map((v,i)=>{const c=p3VehicleClass(v.situacao),mm=p3SplitBrandModel(v.marcaModelo);return {registroId:v.id||`veic-${i+1}`,reportId:rco?.state?.reportId||'',data,batalhao:u.batalhao,companhia:u.companhia,guarnicao:v.guarnicao||'',placaUf:String(v.placaUf||'').toUpperCase(),tipo:v.tipo||'',marcaModelo:v.marcaModelo||'',marca:mm.marca,modelo:mm.modelo,ano:v.ano||v.anoModelo||'',situacao:v.situacao||'',classificacaoP3:c.legado,tipoRecuperacaoDetalhada:c.detalhada,contaComoRecuperado:c.recuperado,placaOriginalIdentificada:v.placaOriginalIdentificada||'',placaOriginalUf:v.placaOriginalUf||'',restricaoOriginal:v.restricaoOriginal||'',local:v.local||'',houveConduzidos:v.houveConduzidos||'Não',quantidadeConduzidos:Number(v.quantidadeConduzidos||0),valorFipe:p3MoneyNumber(v.valorFipe),origemRelatorio:'RCO',origemRegistroId:v.id||''}})}
+  function p3PodRows(rco,ops,data,u){const base=(rco?.operacoes||[]).map(o=>({...o,_source:'RCO'}));const ids=new Set(base.map(o=>o.id).filter(Boolean));for(const p of (ops||[])){if(p?.reportId&&ids.has(p.reportId))continue;const sm=p?.resumoCpu||p?.resumo||{};const pod=p?.pod||{};base.push({id:p?.reportId||'',knownPodFingerprint:typeof p?.podFingerprint==='string'?p.podFingerprint:'',guarnicao:p?.operacao?.guarnicoes||sm.guarnicoes||'',guarnicoesParticipantes:p?.operacao?.guarnicoes||sm.guarnicoes||'',nome:p?.operacao?.nome||sm.nome||'',turno:p?.operacao?.turno||sm.turno||'',local:p?.local?.descricao||sm.local||'',coordenadas:p?.local?.coordenadas||'',localPrevisto:pod.localPrevisto||sm.localPrevisto||'',statusCumprimento:pod.statusCumprimento||sm.statusCumprimento||'Não informado',motivoAlteracao:pod.motivoAlteracao||sm.motivoAlteracao||'',_source:'ROP'})}
+    return base.map((o,i)=>{let status=o.statusCumprimento||'Não informado';let previsto=o.localPrevisto||'';if(status==='Executado conforme previsto'&&!previsto)previsto=o.local||'';const houve=['Executado em local diverso','Executado parcialmente','Não executado'].includes(status);return {registroId:o.id||`pod-${i+1}`,reportId:rco?.state?.reportId||'',data,batalhao:u.batalhao,companhia:u.companhia,guarnicao:o.guarnicao||'',guarnicoesParticipantes:o.guarnicoesParticipantes||o.guarnicoes||o.guarnicao||'',operacao:o.nome||'',turno:o.turno||'',statusCumprimento:status,localPrevisto:previsto,localExecutado:o.local||'',coordenadasExecutadas:o.coordenadas||'',horaInicio:o.horaInicio||'',horaFim:o.horaFim||'',houveAlteracao:houve,motivoAlteracao:o.motivoAlteracao||'',...(o.knownPodFingerprint?{knownPodFingerprint:o.knownPodFingerprint}:{}),origemRelatorio:o._source||'RCO',origemRegistroId:o.id||''}})}
+  const data=String(rco.periodo.inicio).slice(0,10),u=rco.unidade;
+  const liveIds=new Set(ops.map(o=>String(o.reportId||'')));
+  const fullOps=ops.concat((rco.operacoes||[]).filter(o=>!liveIds.has(String(o.id||''))));
+  const copy=JSON.parse(JSON.stringify(rco));
+  // Preserve CPU, responsible, signature and saved draft; attribute this statistical action to the actual administrator.
+  copy.consolidacaoResponsavel={matricula:actor.matricula,nome:actor.nome,postoGrad:actor.postoGrad,turno:'',perfil:'GESTAO_SISTEMA'};
+  return {schemaVersion:1,unidade:u,rco:copy,operacoesCompletas:fullOps,podRemovals:[],estatisticaP3:{
+    producao:p3ProductionRows(copy,data,u),veiculos:p3VehicleRows(copy,data,u),podExecucao:p3PodRows(copy,[],data,u)
+  },rsdReportIds:copy.rcoOrigens.map(o=>o.rsdReportId),serviceIds:[...new Set(copy.rcoOrigens.map(o=>o.serviceId).filter(Boolean))],encerrar:false};
+}
+
+/* Administrative RCO consolidation — Gestão de Sistema only. No automatic inclusion,
+ * forced RSD review, PDF fabrication, or identity substitution. A preview is advisory;
+ * the same plan is rebuilt inside the consolidation lock before any mutation. */
+function adminRcoEligibility_(row,rco,rsds,peers,now){
+  var errors=[],id=String(row.RCO_REPORT_ID||''),orig=Array.isArray(rco.rcoOrigens)?rco.rcoOrigens:[],groups=Object.values((rco.state||{}).guarnicoes||{});
+  var bad=function(msg){errors.push(msg);};
+  if(row.STATUS!=='EM_ANDAMENTO')bad('STATUS_NAO_ELEGIVEL');
+  var audit=rco.auditoria||{},passes=Array.isArray(audit.passagens)?audit.passagens:[],last=passes.length?passes[passes.length-1]:null;
+  if(row.PASSAGEM_PENDENTE==='SIM'||row.PASSAGEM_DISPONIVEL==='SIM'||(last&&String(last.status||'AGUARDANDO_RECEBIMENTO')==='AGUARDANDO_RECEBIMENTO'&&Number(audit.activeSlot||1)<=Number(last.slot||0)))bad('PASSAGEM_RCO_PENDENTE');
+  if(row.EDIT_LEASE_UNTIL&&(!Number.isFinite(new Date(row.EDIT_LEASE_UNTIL).getTime())||new Date(row.EDIT_LEASE_UNTIL).getTime()>now))bad('RCO_EM_EDICAO');
+  if(!rco.state||rco.state.reportId!==id||(rco.reportId&&String(rco.reportId)!==id)||!rco.unidade||rco.unidade.batalhao!==row.BATALHAO||rco.unidade.companhia!==row.COMPANHIA||String((rco.periodo||{}).inicio||'').slice(0,10)!==dateText_(row.DATA_SERVICO))bad('ESCOPO_INCONSISTENTE');
+  var start=strictYmdDate_(String((rco.periodo||{}).inicio||'')),end=strictYmdDate_(String((rco.periodo||{}).termino||''));
+  if(!start||!end||end!==addCalendarDaysYmd_(start,1)||start>=operationalServiceDate_(new Date(now)))bad('PERIODO_NAO_ENCERRADO');
+  if(peers.filter(x=>['EM_ANDAMENTO','EM_RETIFICACAO','FINALIZADO'].indexOf(String(x.STATUS))>=0).length>1)bad('RCO_DUPLICADO');
+  if(!orig.length)bad('SEM_RSD_INCORPORADO');
+  var seen=Object.create(null),byId=Object.create(null),byTeam=Object.create(null);
+  rsds.forEach(x=>{if(['CANCELADO','DUPLICADO_LEGADO'].indexOf(String(x.STATUS))>=0)return;var k=String(x.REPORT_ID||'');if(byId[k])bad('RSD_DUPLICADO:'+k);byId[k]=x;});
+  orig.forEach(o=>{
+    var k=String(o.rsdReportId||''),x=byId[k];
+    if(!k||seen[k]||!x){bad('ORIGEM_INVALIDA:'+k);return;}seen[k]=true;
+    if(['DEFERIDO','DEFERIDO_COM_RESSALVAS','INCLUIDO_RCO'].indexOf(String(x.STATUS))<0)bad('RSD_PENDENTE:'+String(x.GUARNICAO||k));
+    if(String(o.status||'')!==String(x.STATUS||''))bad('RSD_STATUS_DIVERGENTE:'+k);
+    if(x.RCO_REPORT_ID&&String(x.RCO_REPORT_ID)!==id)bad('RSD_VINCULADO_A_OUTRO_RCO:'+k);
+    if(x.EDIT_LEASE_UNTIL&&(!Number.isFinite(new Date(x.EDIT_LEASE_UNTIL).getTime())||new Date(x.EDIT_LEASE_UNTIL).getTime()>now))bad('RSD_EM_EDICAO:'+k);
+    if(!o.serviceId||String(o.serviceId)!==String(x.SERVICE_ID)||Number(o.segmento)!==Number(x.SEGMENTO)||Number(o.versao)!==Number(x.VERSAO)||Number(o.draftRevision)!==Number(x.DRAFT_REVISION))bad('RSD_REVISAO_DIVERGENTE:'+k);
+    if(!groups.some(g=>g.nome===o.guarnicao&&String(g.viatura||'').trim()))bad('GUARNICAO_OU_VTR_AUSENTE:'+String(o.guarnicao||k));
+    var team=String(x.GUARNICAO||'');if(byTeam[team]&&byTeam[team]!==String(x.SERVICE_ID))bad('SERVICOS_CONCORRENTES:'+team);byTeam[team]=String(x.SERVICE_ID);
+  });
+  Object.keys(byId).forEach(k=>{if(!seen[k])bad('RSD_NAO_INCORPORADO:'+String(byId[k].GUARNICAO||k));});
+  if((rco.podRemovals||[]).length)bad('REMOCAO_POD_EXIGE_REVISAO');
+  if(!groups.length||groups.some(g=>!g.id||!g.nome||!g.metrics||!Object.keys(g.metrics).length||Object.values(g.metrics).some(v=>!Number.isFinite(Number(v))||Number(v)<0)))bad('MATRIZ_PRODUCAO_INVALIDA');
+  if(rco.semGuarnicaoCpu&&(groups.some(g=>g.id==='cpu'||String(g.nome).toUpperCase()==='CPU')||['operacoes','veiculosRecuperados','tcos','arvc'].some(k=>(rco[k]||[]).some(x=>String(x.guarnicao||'').trim().toUpperCase()==='CPU'))))bad('SEM_CPU_DIVERGENTE');
+  return {eligible:errors.length===0,errors:errors,origins:orig.length,vtrs:groups.map(g=>String(g.viatura||'')).filter(Boolean),pdf:row.PDF_GERADO==='SIM'};
+}
+function adminRcoPlan_(request,actor){
+  var id=String(request.reportId||''),scope=requireUnitScope_(request),date=requireOperationalDate_(request);
+  var s=sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),row=findOne_(s,'RCO_REPORT_ID',id);
+  if(!row||!sameUnitScope_(row,scope)||dateText_(row.DATA_SERVICO)!==date)throw new Error('RCO fora do escopo informado.');
+  var rco=loadJsonPayload_(row)||{};
+  var peers=objectsFields_(s,['RCO_REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','STATUS']).filter(x=>sameUnitScope_(x,scope)&&dateText_(x.DATA_SERVICO)===date);
+  var rsds=objectsFields_(sheet_(P3_SHEET_ID,'RSD'),['REPORT_ID','DATA_SERVICO','INICIADO_EM','BATALHAO','COMPANHIA','GUARNICAO','STATUS','RCO_REPORT_ID','SERVICE_ID','SEGMENTO','VERSAO','DRAFT_REVISION','PAYLOAD_HASH','EDIT_LEASE_UNTIL']).filter(x=>sameUnitScope_(x,scope)&&resolveExistingOperationalDate_(x.DATA_SERVICO,x.INICIADO_EM)===date);
+  var plan=adminRcoEligibility_(row,rco,rsds,peers,Date.now());
+  var ops=[],pkg=null;
+  if(plan.eligible){
+    // Do not infer missing linked data. Require it to be present in the saved draft.
+    ops=operationList_({rcoReportId:id,includeRsdOrigins:'1'});
+    var storedOps=Array.isArray(rco.operacoes)?rco.operacoes:[];
+    ops.forEach(o=>{var saved=storedOps.find(x=>String(x.id||'')===String(o.reportId||''));if(!saved||String(saved.knownPodFingerprint||'')!==String(o.podFingerprint||'')||Number(saved.knownOperationVersion||0)!==Number(o.version||0))plan.errors.push('OPERACAO_AUSENTE_OU_DESATUALIZADA:'+o.reportId);});
+    var cir=cirvcList_({rcoReportId:id}),ev=serviceEventList_({rcoReportId:id});
+    var occurrences=Object.values(rco.state.guarnicoes||{}).flatMap(g=>g.ocorrencias||[]);
+    cir.forEach(o=>{if(!(rco.arvc||[]).some(x=>String(x.id||'')===String(o.id||'')))plan.errors.push('CIRVC_NAO_INCORPORADO:'+o.id);});
+    ev.filter(o=>String(o.tipo).toUpperCase()==='BO').forEach(o=>{if(!occurrences.some(x=>String(x.id||'')===String(o.eventId)||String(x.referenciaId||'')===String(o.referenciaId||o.eventId)))plan.errors.push('BO_NAO_INCORPORADO:'+o.eventId);});
+    if(!plan.errors.length){
+      pkg=adminRcoBuildPackage_(rco,actor,ops);
+      try{rcoAssertPodProjectionFresh_(pkg,id);}catch(e){plan.errors.push(String(e.message||e));}
+    }
+  }
+  plan.eligible=plan.errors.length===0;
+  var fp=pkg?rcoConsolidateFingerprint_(pkg,id):'';
+  var competing=objectsFields_(sheet_(P3_SHEET_ID,'RCO'),['REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','STATUS']).filter(x=>sameUnitScope_(x,scope)&&dateText_(x.DATA_SERVICO)===date&&String(x.STATUS||'')==='ATIVO'&&String(x.REPORT_ID)!==id);
+  if(competing.length){plan.errors.push('P3_OUTRO_RCO_ATIVO_NO_PERIODO');plan.eligible=false;}
+  var existing=findOne_(sheet_(P3_SHEET_ID,'RCO'),'REPORT_ID',id);
+  if(existing&&(!fp||String(row.P3_CONSOLIDATE_FP||'')!==fp||String(row.P3_CONSOLIDATE_INTEGRAL||'')!=='SIM')){plan.errors.push('P3_EXISTENTE_EXIGE_RECONCILIACAO');plan.eligible=false;}
+  plan.reportId=id;plan.data=date;plan.batalhao=scope.batalhao;plan.companhia=scope.companhia;plan.revision=Number(row.REVISAO||0);plan.responsavel=String(row.RESPONSAVEL_NOME||'');
+  plan.alreadyIntegral=!!(existing&&fp&&String(row.P3_CONSOLIDATE_FP)===fp&&row.P3_CONSOLIDATE_INTEGRAL==='SIM'&&row.P3_CONSOLIDADO==='SIM');
+  plan.digest=hash_(JSON.stringify({id:id,rev:plan.revision,payloadHash:String(row.PAYLOAD_HASH||''),status:row.STATUS,pdf:plan.pdf,actor:actor.matricula,rsds:rsds.map(x=>[x.REPORT_ID,x.STATUS,x.VERSAO,x.DRAFT_REVISION,x.PAYLOAD_HASH,x.RCO_REPORT_ID]),fp:fp,errors:plan.errors}));
+  return {plan:plan,pkg:pkg,row:row,saved:rco,actor:actor};
+}
+
+/** Narrow repair: remove a reference to a proven foreign-date operation from an
+ * unconsolidated draft ONLY. No tombstone, no changes to ROP/POD/source RSD.
+ * Preserve the original inline payload in the existing audit log before writing. */
+function adminRcoForeignOperationPlan_(p,actor){
+  var id=String(p.reportId||''),scope=requireUnitScope_(p),date=requireOperationalDate_(p);
+  var row=findOne_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),'RCO_REPORT_ID',id);
+  if(!row||!sameUnitScope_(row,scope)||dateText_(row.DATA_SERVICO)!==date)throw Error('RCO fora do escopo.');
+  var rco=loadJsonPayload_(row)||{},errors=[],candidates=[];
+  if(row.STATUS!=='EM_ANDAMENTO'||rco.state?.reportId!==id||String(rco.periodo?.inicio||'')!==date||!sameUnitScope_(rco.unidade||{},scope))errors.push('ESCOPO_OU_STATUS_INVALIDO');
+  if(row.EDIT_LEASE_UNTIL&&(!Number.isFinite(new Date(row.EDIT_LEASE_UNTIL).getTime())||leaseActive_(row)))errors.push('RCO_EM_EDICAO');
+  var passes=(rco.auditoria||{}).passagens||[],last=passes[passes.length-1];
+  if(row.PASSAGEM_PENDENTE==='SIM'||row.PASSAGEM_DISPONIVEL==='SIM'||(last&&String(last.status||'AGUARDANDO_RECEBIMENTO')==='AGUARDANDO_RECEBIMENTO'&&Number((rco.auditoria||{}).activeSlot||1)<=Number(last.slot||0)))errors.push('PASSAGEM_PENDENTE');
+  if(row.P3_CONSOLIDADO==='SIM'||row.P3_CONSOLIDATE_INTEGRAL==='SIM'||row.P3_CONSOLIDATE_FP||row.ENCERRADO==='SIM'||findOne_(sheet_(P3_SHEET_ID,'RCO'),'REPORT_ID',id))errors.push('P3_EXISTENTE_EXIGE_RECONCILIACAO');
+  var raw=String(row.PAYLOAD_JSON||'');
+  if(!raw||row.PAYLOAD_FILE_ID||raw.length>35000||hash_(raw)!==String(row.PAYLOAD_HASH||''))errors.push('SNAPSHOT_INLINE_NAO_VERIFICADO');
+  var state=rco.state||{},storedOps=rco.operacoes||[],links=state.rcoLinkedRecords||[];
+  if(!Array.isArray(storedOps)||!Array.isArray(links))errors.push('ESTRUTURA_INVALIDA');
+  var origins=new Set((rco.rcoOrigens||[]).map(x=>String(x.rsdReportId||'')));
+  var ops=objects_(sheet_(P3_SHEET_ID,'OPERACOES')),pods=objects_(sheet_(P3_SHEET_ID,'POD_EXECUCAO'));
+  if(!errors.length)storedOps.forEach(function(saved){
+    var oid=String(saved.id||'');
+    if(!oid||storedOps.filter(x=>String(x.id||'')===oid).length!==1)return;
+    var opMatches=ops.filter(x=>String(x.REGISTRO_ID||'')===oid),podMatches=pods.filter(x=>String(x.REGISTRO_ID||'')===oid);
+    if(opMatches.length!==1||podMatches.length!==1)return;
+    var op=opMatches[0],pod=podMatches[0],foreign=dateText_(op.DATA),owner=String(pod.RCO_REPORT_ID||''),rsdId=String(op.RSD_REPORT_ID||'');
+    if(!foreign||foreign===date||dateText_(pod.DATA)!==foreign||!sameUnitScope_(op,scope)||!sameUnitScope_(pod,scope)||!owner||owner===id||!rsdId||origins.has(rsdId)||String(op.OP_WRITE_STATUS||'')!=='COMPLETE')return;
+    if(op.RCO_REPORT_ID&&String(op.RCO_REPORT_ID)!==owner)return;
+    var previous=findOne_(sheet_(P3_SHEET_ID,'RCO'),'REPORT_ID',owner);
+    var rsd=findOne_(sheet_(P3_SHEET_ID,'RSD'),'REPORT_ID',rsdId);
+    if(!previous||previous.STATUS!=='ATIVO'||dateText_(previous.DATA_SERVICO)!==foreign||!sameUnitScope_(previous,scope)||!rsd||!sameUnitScope_(rsd,scope)||resolveExistingOperationalDate_(rsd.DATA_SERVICO,rsd.INICIADO_EM)!==foreign)return;
+    if(!saved.knownPodFingerprint||String(saved.knownPodFingerprint)!==operationPodFingerprint_(pod)||Number(saved.knownOperationVersion||0)!==Number(op.VERSAO_ORIGEM||0))return;
+    if((rco.podRemovals||[]).some(x=>String(x.registroId||'')===oid))return;
+    var refs=links.filter(x=>String(x.id||'')===oid);
+    if(refs.some(x=>x.kind!=='operacao'))return;
+    // Verify that only the operation and its dedupe/link indexes reference this ID.
+    var copy=JSON.parse(raw);
+    copy.operacoes=copy.operacoes.filter(x=>String(x.id||'')!==oid);
+    ['importedReportIds','importedRecordIds'].forEach(k=>{if(Array.isArray(copy.state[k]))copy.state[k]=copy.state[k].filter(x=>String(x)!==oid);});
+    if(Array.isArray(copy.state.rcoLinkedRecords))copy.state.rcoLinkedRecords=copy.state.rcoLinkedRecords.filter(x=>String(x.id||'')!==oid);
+    if(JSON.stringify(copy).indexOf(oid)>=0)return;
+    candidates.push({operationId:oid,dataOriginal:foreign,guarnicao:String(op.GUARNICAO_RESPONSAVEL||''),nome:String(op.OPERACAO||''),owner:owner,sourceRsd:rsdId,version:Number(op.VERSAO_ORIGEM),podFingerprint:operationPodFingerprint_(pod)});
+  });
+  var selected=candidates.find(x=>x.operationId===String(p.operationId||''));
+  var plan={reportId:id,data:date,batalhao:scope.batalhao,companhia:scope.companhia,revision:Number(row.REVISAO||0),candidates:candidates,errors:errors,eligible:!errors.length&&!!selected,operationId:selected?selected.operationId:'',pdfInvalidated:row.PDF_GERADO==='SIM'};
+  plan.digest=sha256Hex_(JSON.stringify({id:id,rev:plan.revision,hash:row.PAYLOAD_HASH,actor:actor.matricula,selected:selected||null,errors:errors,pdf:plan.pdfInvalidated}));
+  return {plan:plan,row:row,raw:raw,rco:rco,actor:actor};
+}
+function adminRcoForeignOperationRepair_(p){
+  p=p||{};var actor=sistemaAuth_({matricula:p.autorMatricula}).militar;
+  if(!actor||!actor.matricula||!actor.nome)throw Error('Administrador nao identificado.');
+  if(p.dryRun!==false)return {ok:true,dryRun:true,plan:adminRcoForeignOperationPlan_(p,actor).plan};
+  if(p.confirmacao!=='REMOVER_REFERENCIA_FORA_DATA'||!String(p.motivo||'').trim()||!p.digest)throw Error('Previa, motivo e confirmacao obrigatorios.');
+  var lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    var f=adminRcoForeignOperationPlan_(p,actor),plan=f.plan;
+    if(!plan.eligible||String(p.digest)!==plan.digest)throw Error('PLANO_DESATUALIZADO: '+plan.errors.join('; '));
+    var oid=plan.operationId,rco=JSON.parse(f.raw),row=f.row,original=JSON.parse(f.raw);
+    rco.operacoes=rco.operacoes.filter(x=>String(x.id||'')!==oid);
+    ['importedReportIds','importedRecordIds'].forEach(k=>{if(Array.isArray(rco.state[k]))rco.state[k]=rco.state[k].filter(x=>String(x)!==oid);});
+    if(Array.isArray(rco.state.rcoLinkedRecords))rco.state.rcoLinkedRecords=rco.state.rcoLinkedRecords.filter(x=>String(x.id||'')!==oid);
+    if(JSON.stringify(rco).indexOf(oid)>=0)throw Error('Referencia adicional nao reconhecida.');
+    rcoApplyClosureFlagsToPayload_(rco,{pdfGerado:false,p3Consolidado:false,encerrado:false});
+    var json=JSON.stringify(rco),snapshot={motivo:String(p.motivo).slice(0,1000),operationId:oid,originalHash:row.PAYLOAD_HASH,originalPayload:original,pdfOriginal:row.PDF_GERADO,pdfOriginalEm:row.PDF_GERADO_EM,digest:plan.digest};
+    if(JSON.stringify(snapshot).length>44000||json.length>45000)throw Error('Snapshot integral excede limite; nenhuma alteracao realizada.');
+    // The full original is recorded before the draft update. No external records changed.
+    audit_('RCO',plan.reportId,plan.revision,'ADMIN_REFERENCIA_FORA_DATA_SNAPSHOT',actor.matricula,actor.nome,plan.batalhao,plan.companhia,snapshot);
+    var now=nowIso_();
+    row.PAYLOAD_JSON=json;row.PAYLOAD_HASH=hash_(json);row.REVISAO=plan.revision+1;row.ATUALIZADO_EM=now;row.SINCRONIZADO_EM=now;row.PDF_GERADO='NAO';row.PDF_GERADO_EM='';
+    rcoDraftUpsertRow_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),plan.reportId,row);
+    var verify=findOne_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),'RCO_REPORT_ID',plan.reportId);
+    if(!verify||String(verify.PAYLOAD_HASH)!==hash_(json)||Number(verify.REVISAO)!==plan.revision+1||verify.PDF_GERADO!=='NAO')throw Error('Releitura da correcao nao confirmada; reconciliar pelo snapshot.');
+    audit_('RCO',plan.reportId,plan.revision+1,'ADMIN_REFERENCIA_FORA_DATA_CORRIGIDA',actor.matricula,actor.nome,plan.batalhao,plan.companhia,{operationId:oid,originalHash:snapshot.originalHash,payloadHash:verify.PAYLOAD_HASH,pdfPendente:true});
+    return {ok:true,reportId:plan.reportId,revision:plan.revision+1,message:'Referencia incorreta removida do rascunho. ROP/POD original preservado. Gere novo PDF antes do encerramento.'};
+  }finally{lock.releaseLock();}
+}
+
+function adminRcoCandidates_(p){
+  p=p||{};
+  sistemaAuth_({matricula:p.autorMatricula});
+  var inicio=strictYmdDate_(p.inicio),fim=strictYmdDate_(p.fim);
+  if(!inicio||!fim||inicio>fim||(Date.parse(fim)-Date.parse(inicio))/86400000>30)throw new Error('Informe intervalo valido de ate 31 dias.');
+  var scope=p.todasUnidades===true?null:requireUnitScope_(p);
+  var rows=objectsFields_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),['RCO_REPORT_ID','DATA_SERVICO','BATALHAO','COMPANHIA','STATUS','RESPONSAVEL_NOME','REVISAO','PDF_GERADO','P3_CONSOLIDADO','P3_CONSOLIDATE_INTEGRAL','PASSAGEM_PENDENTE']).filter(function(x){
+    var dt=dateText_(x.DATA_SERVICO);
+    return dt>=inicio&&dt<=fim&&x.STATUS==='EM_ANDAMENTO'&&(!scope||sameUnitScope_(x,scope))&&
+      !(x.P3_CONSOLIDADO==='SIM'&&x.P3_CONSOLIDATE_INTEGRAL==='SIM'&&x.PDF_GERADO!=='SIM');
+  });
+  if(rows.length>200)throw new Error('Muitos RCOs; reduza o intervalo.');
+  return {ok:true,items:rows.map(x=>({reportId:String(x.RCO_REPORT_ID),data:dateText_(x.DATA_SERVICO),batalhao:String(x.BATALHAO),companhia:String(x.COMPANHIA),responsavel:String(x.RESPONSAVEL_NOME),revision:Number(x.REVISAO||0),pdf:x.PDF_GERADO==='SIM',p3:x.P3_CONSOLIDADO==='SIM',passagem:x.PASSAGEM_PENDENTE==='SIM'})).sort((a,b)=>a.data.localeCompare(b.data)||a.companhia.localeCompare(b.companhia))};
+}
+function adminRcoConsolidar_(p){
+  p=p||{};
+  var actor=sistemaAuth_({matricula:p.autorMatricula}).militar;
+  if(!actor||!actor.matricula||!actor.nome)throw new Error('Administrador nao identificado.');
+  if(p.dryRun!==false)return {ok:true,dryRun:true,plan:adminRcoPlan_(p,actor).plan};
+  if(!String(p.motivo||'').trim()||!String(p.digest||'')||p.confirmacao!=='CONSOLIDAR_RCO')throw new Error('Previa, motivo e confirmacao obrigatorios.');
+  return rcoConsolidateFinal_(null,{request:p,actor:actor});
+}
+
+function rcoConsolidateFinal_(payload,adminRequest) {
   var lock=LockService.getScriptLock();lock.waitLock(20000);
   var perf=rcoPerfNew_();
   try{
+    var admin=null;
+    if(adminRequest){
+      admin=adminRcoPlan_(adminRequest.request,adminRequest.actor);
+      if(!admin.plan.eligible||admin.plan.digest!==String(adminRequest.request.digest))throw new Error('PLANO_DESATUALIZADO: '+admin.plan.errors.join('; '));
+      payload=admin.pkg;
+      if(!payload)throw new Error('Pacote administrativo indisponivel.');
+      audit_('RCO',admin.plan.reportId,admin.plan.revision,'ADMIN_CONSOLIDACAO_INICIADA',admin.actor.matricula,admin.actor.nome,admin.plan.batalhao,admin.plan.companhia,{motivo:String(adminRequest.request.motivo),responsavelOriginal:admin.plan.responsavel,digest:admin.plan.digest});
+    }
     rcoPerfStart_(perf,'prepare');
     var pkg=payload||{},rco=pkg.rco||pkg,stat=pkg.estatisticaP3||rco.estatisticaP3||{};
     var reportId=String((rco||{}).reportId||(rco.state||{}).reportId||pkg.reportId||pkg.rcoReportId||stat.reportId||'');
@@ -6298,6 +6504,7 @@ function rcoConsolidateFinal_(payload) {
       }
       rcoPerfEnd_(perf,'idempotencyCheck');
       if(done.complete){
+        if(admin)return adminRcoFinish_(admin,pkg,reportId,flags,perf,{ok:true,idempotent:true,version:Number((existing&&existing.VERSAO)||1)});
         return {
           ok:true,idempotent:true,
           message:done.state==='COMPLETE_WINDOW_ALIGNED'
@@ -6323,7 +6530,7 @@ function rcoConsolidateFinal_(payload) {
     // Marca não-integral no início da escrita (falha parcial ≠ short-circuit)
     var shared={};
     rcoPreflightConsolidationOperations_(pkg,perf,shared);
-    var draftFp=rcoConsolidateDraftFingerprint_(rco,reportId);
+    var draftFp=rcoConsolidateDraftFingerprint_(admin?admin.saved:rco,reportId);
     draft.P3_CONSOLIDATE_INTEGRAL='NAO';draft.P3_CONSOLIDATE_FP=fp;draft.P3_CONSOLIDATE_DRAFT_FP=draftFp;
     rcoDraftUpsertRow_(draftSheet,reportId,draft);
 
@@ -6349,6 +6556,7 @@ function rcoConsolidateFinal_(payload) {
     rcoDraftUpsertRow_(draftSheet,reportId,draft2);
     rcoPerfEnd_(perf,'closureFlags');
 
+    if(admin)return adminRcoFinish_(admin,pkg,reportId,flags,perf,out);
     var ready=!!(flags.pdfGerado&&flags.p3Consolidado);
     var closed=false;
     if(wantEncerrar&&ready){
@@ -6369,6 +6577,21 @@ function rcoConsolidateFinal_(payload) {
     else out.message=(out.message||'Dados consolidados.')+' PDF e Consolidação P3 concluídos. Confirme o encerramento quando desejar.';
     return out;
   }finally{lock.releaseLock();}
+}
+function adminRcoFinish_(admin,pkg,id,flags,perf,out){
+  var row=findOne_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),'RCO_REPORT_ID',id);
+  var integrity=rcoConsolidateIsIntegralComplete_(row,pkg,id,rcoConsolidateFingerprint_(pkg,id),perf);
+  if(!integrity.complete)throw new Error('Consolidacao administrativa nao integral: '+integrity.state);
+  var closed=false;
+  // PDF must have been recorded before this administrative action. Never synthesize it.
+  if(admin.plan.pdf&&flags.pdfGerado){
+    closeRcoDraft_(id);
+    var check=findOne_(sheet_(P3_SHEET_ID,'RCO_RASCUNHOS'),'RCO_REPORT_ID',id);
+    closed=!!(check&&check.STATUS==='FINALIZADO'&&check.ENCERRADO==='SIM');
+    if(!closed)throw new Error('Encerramento nao confirmado.');
+  }
+  audit_('RCO',id,Number(out.version||1),closed?'ADMIN_CONSOLIDADO_ENCERRADO':'ADMIN_CONSOLIDADO_PDF_PENDENTE',admin.actor.matricula,admin.actor.nome,admin.plan.batalhao,admin.plan.companhia,{responsavelOriginal:admin.plan.responsavel,digest:admin.plan.digest,encerrado:closed});
+  return Object.assign(out,{ok:true,reportId:id,p3Consolidado:true,encerrado:closed,status:closed?'FINALIZADO':'EM_ANDAMENTO',message:closed?'Consolidado e encerrado.':'Consolidado; PDF pendente, mantido na fila.'});
 }
 function rcoSupplementalUpsertBody_(payload,opts) {
   opts=opts||{};
