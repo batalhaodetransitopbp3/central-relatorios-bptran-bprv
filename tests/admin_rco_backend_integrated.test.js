@@ -144,3 +144,35 @@ test('header counts same service and team once, retains separate services and le
  assert.equal(f.s.rcoConsolidateCountGuarnicoes_([{},{}]),2);
  assert.equal(f.s.rcoConsolidateCountGuarnicoes_([]),0);
 });
+
+function existingP3Fixture(){
+ const f=sandbox(false),d=f.db.RCO_RASCUNHOS[0],r=JSON.parse(d.PAYLOAD_JSON);
+ Object.assign(r.rcoOrigens[0],{data:d.DATA_SERVICO,batalhao:d.BATALHAO,companhia:d.COMPANHIA});
+ d.PAYLOAD_JSON=JSON.stringify(r);
+ f.s.adminRcoRowsByOwner_=(name,field,id)=>JSON.parse(JSON.stringify((f.db[name]||[]).filter(x=>String(x[field])===String(id))));
+ const p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));
+ assert.equal(f.apply(p.plan.digest).p3Consolidado,true);
+ const live=f.db.RSD[0];assert.equal(live.STATUS,'INCLUIDO_RCO');
+ f.db.MILITARES.push({MATRICULA:'111.111-1',NOME:'ADMIN SEGUNDO',POSTO_GRAD:'TEN'});
+ f.request.autorMatricula='111.111-1';
+ const saved=f.db.RCO_RASCUNHOS[0];saved.PDF_GERADO='SIM';saved.PDF_GERADO_EM='2026-01-04T12:00:00Z';
+ f.writes.length=0;
+ return f;
+}
+test('existing integral P3: accept historical review status only for verified inclusion; close without replay of previous consolidator or production',()=>{
+ const f=existingP3Fixture(),before=JSON.stringify([f.db.PRODUCAO,f.db.RCO_ORIGENS,f.db.RCO,f.db.RSD]);
+ const p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));assert.equal(p.plan.alreadyIntegral,true);assert.equal(p.plan.confirmedPriorInclusions.length,1);assert.equal(f.writes.length,0);
+ const r=f.apply(p.plan.digest);assert.equal(r.encerrado,true);assert.equal(r.idempotent,true);
+ assert.equal(JSON.stringify([f.db.PRODUCAO,f.db.RCO_ORIGENS,f.db.RCO,f.db.RSD]),before);
+ assert.equal(f.db.RCO[0].CONSOLIDADOR_NOME,'ADMIN TESTE');assert.ok(f.db.AUDITORIA_VERSOES.some(x=>x.ACAO==='ADMIN_CONSOLIDADO_ENCERRADO'&&x.RESPONSAVEL_NOME==='ADMIN SEGUNDO'));
+});
+test('existing P3 fails closed on stale versions, unrelated linkage, incorrect origin or altered production even with matching count',()=>{
+ for(const mutate of [
+  f=>f.db.RSD[0].DRAFT_REVISION++,
+  f=>f.db.RSD[0].RCO_REPORT_ID='other',
+  f=>f.db.RCO_ORIGENS[0].STATUS_ORIGEM='DEFERIDO_COM_RESSALVAS',
+  f=>f.db.RCO_ORIGENS[0].REMOVIDO_EM='2026-01-05T12:00:00Z',
+  f=>f.db.PRODUCAO.find(x=>x.REPORT_ID===f.id&&x.INDICADOR_CODIGO==='pessoas').QUANTIDADE=13,
+  f=>f.db.RCO_RASCUNHOS[0].P3_CONSOLIDATE_FP='not-same'
+ ]){const f=existingP3Fixture(),p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));mutate(f);const q=f.preview();assert.equal(q.plan.eligible,false,JSON.stringify(q.plan));assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);}
+});
