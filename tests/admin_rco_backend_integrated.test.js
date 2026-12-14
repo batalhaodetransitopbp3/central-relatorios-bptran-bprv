@@ -87,3 +87,60 @@ test('foreign operation repair: exact reference only, original records untouched
  assert.equal(JSON.parse(f.db.AUDITORIA_VERSOES[0].SNAPSHOT_JSON).originalPayload.operacoes[0].id,oid);
  assert.throws(()=>f.s.adminRcoForeignOperationRepair_({...request,dryRun:false,digest:p.digest,motivo:'TESTE',confirmacao:'REMOVER_REFERENCIA_FORA_DATA'}),/PLANO_DESATUALIZADO/);
 });
+
+function passageFixture(){
+ const f=sandbox(false),row=f.db.RCO_RASCUNHOS[0],r=JSON.parse(row.PAYLOAD_JSON),child=f.db.RSD[0];
+ child.SEGMENTO=2;child.RSD_ANTERIOR_ID='rsd-parent';child.PASSAGEM_ORIGEM_ID='pass-1';
+ const parent={...child,REPORT_ID:'rsd-parent',STATUS:'ENCERRADO_PASSAGEM',SEGMENTO:1,RSD_ANTERIOR_ID:'',PASSAGEM_ORIGEM_ID:''};
+ f.db.RSD.push(parent);
+ r.rcoOrigens[0].segmento=2;
+ r.rcoOrigens.unshift({...r.rcoOrigens[0],rsdReportId:'rsd-parent',segmento:1,status:'ENCERRADO_PASSAGEM'});
+ row.PAYLOAD_JSON=JSON.stringify(r);
+ f.db.PASSAGENS_SERVICO=[{PASSAGEM_ID:'pass-1',STATUS:'RECEBIDA',SERVICE_ID:child.SERVICE_ID,RSD_ORIGEM_ID:'rsd-parent',RSD_DESTINO_ID:child.REPORT_ID,RSD_ANTERIOR_ID:'rsd-parent',SEGMENTO_ORIGEM:1,SEGMENTO_DESTINO:2,BATALHAO:child.BATALHAO,COMPANHIA:child.COMPANHIA,GUARNICAO:child.GUARNICAO,DATA_SERVICO:child.DATA_SERVICO}];
+ return f;
+}
+test('received passage: both segments are included; historical status and production are preserved',()=>{
+ const f=passageFixture(),p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));
+ const out=f.apply(p.plan.digest);assert.equal(out.p3Consolidado,true);
+ assert.equal(f.db.RSD.find(x=>x.REPORT_ID==='rsd-parent').STATUS,'ENCERRADO_PASSAGEM');
+ assert.equal(f.db.RCO_ORIGENS.length,2);
+ assert.equal(f.db.RCO[0].QUANTIDADE_GUARNICOES,1);
+ assert.equal(f.db.PRODUCAO.filter(x=>x.REPORT_ID===f.id).length,49);
+});
+test('received passage must be canonical: reject wrong date/unit, unreceived or missing segment',()=>{
+ for(const mutate of [
+  f=>f.db.PASSAGENS_SERVICO[0].DATA_SERVICO='2026-01-02',
+  f=>f.db.PASSAGENS_SERVICO[0].COMPANHIA='OTHER',
+  f=>f.db.PASSAGENS_SERVICO[0].STATUS='AGUARDANDO_RECEBIMENTO',
+  f=>f.db.RSD[0].STATUS='AGUARDANDO_ANALISE',
+  f=>f.db.PASSAGENS_SERVICO[0].RSD_DESTINO_ID='other',
+  f=>f.db.PASSAGENS_SERVICO=[]
+ ]){const f=passageFixture();mutate(f);const p=f.preview();assert.equal(p.plan.eligible,false);assert.match(p.plan.errors.join(';'),/RSD_PENDENTE/);assert.equal(f.writes.length,0);}
+});
+
+test('audited review of unchanged snapshot is accepted without modifying saved source',()=>{
+ const f=passageFixture(),d=f.db.RCO_RASCUNHOS[0],r=JSON.parse(d.PAYLOAD_JSON),o=r.rcoOrigens[1],x=f.db.RSD[0];
+ Object.assign(o,{status:'AGUARDANDO_ANALISE',data:x.DATA_SERVICO,batalhao:x.BATALHAO,companhia:x.COMPANHIA,snapshotAt:'2026-01-02T10:00:00Z'});
+ Object.assign(x,{STATUS:'DEFERIDO_COM_RESSALVAS',REVIEW_STATUS:'DEFERIDO_COM_RESSALVAS',REVIEW_AUTOR_MATRICULA:'000.000-0',REVIEW_AUTOR_NOME:'ADMIN TESTE',REVIEW_EM:'2026-01-03T10:00:00Z'});
+ d.PAYLOAD_JSON=JSON.stringify(r);
+ const p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));assert.equal(p.plan.reviewMetadataUpdates.length,1);assert.equal(f.writes.length,0);
+ const out=f.apply(p.plan.digest);assert.equal(out.p3Consolidado,true);
+ assert.equal(JSON.parse(f.db.RCO_RASCUNHOS[0].PAYLOAD_JSON).rcoOrigens[1].status,'AGUARDANDO_ANALISE');
+ assert.equal(f.db.RCO_ORIGENS.find(x=>x.RSD_REPORT_ID==='rsd-test').STATUS_ORIGEM,'DEFERIDO_COM_RESSALVAS');
+});
+test('status reconciliation rejects changed version, missing review identity and wrong scope',()=>{
+ for(const change of [
+  (o,x)=>x.DRAFT_REVISION++,
+  (o,x)=>x.REVIEW_AUTOR_MATRICULA='',
+  (o,x)=>o.companhia='foreign',
+  (o,x)=>x.REVIEW_EM='2026-01-01T10:00:00Z'
+ ]){const f=passageFixture(),d=f.db.RCO_RASCUNHOS[0],r=JSON.parse(d.PAYLOAD_JSON),o=r.rcoOrigens[1],x=f.db.RSD[0];Object.assign(o,{status:'AGUARDANDO_ANALISE',data:x.DATA_SERVICO,batalhao:x.BATALHAO,companhia:x.COMPANHIA,snapshotAt:'2026-01-02T10:00:00Z'});Object.assign(x,{STATUS:'DEFERIDO',REVIEW_STATUS:'DEFERIDO',REVIEW_AUTOR_MATRICULA:'000.000-0',REVIEW_AUTOR_NOME:'ADMIN TESTE',REVIEW_EM:'2026-01-03T10:00:00Z'});change(o,x);d.PAYLOAD_JSON=JSON.stringify(r);const p=f.preview();assert.equal(p.plan.eligible,false);assert.equal(f.writes.length,0);}
+});
+
+test('header counts same service and team once, retains separate services and legacy origins',()=>{
+ const f=sandbox();
+ const a={serviceId:'s1',guarnicao:'BASE 01',segmento:1};
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([a,{...a,guarnicao:' base 01 ',segmento:2},{...a,serviceId:'s2'}, {guarnicao:'BASE 02'}]),3);
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([{},{}]),2);
+ assert.equal(f.s.rcoConsolidateCountGuarnicoes_([]),0);
+});

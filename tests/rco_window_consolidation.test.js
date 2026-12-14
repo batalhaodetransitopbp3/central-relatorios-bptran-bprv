@@ -39,7 +39,7 @@ const names = [
   'parseJson_', 'loadJsonPayload_', 'hash_', 'rcoFpStr_',
   'normBattalion_', 'normMat_', 'companyNumber_', 'companyTipoFromLabel_', 'normCompany_',
   'rcoConsolidateStableId_', 'rcoConsolidateDeriveStatFromRco_', 'rcoConsolidateBuildCtx_',
-  'rcoConsolidateProjectWrites_', 'rcoConsolidateSubstantiveCanon_', 'rcoConsolidateFingerprint_',
+  'rcoConsolidateCountGuarnicoes_', 'rcoConsolidateProjectWrites_', 'rcoConsolidateSubstantiveCanon_', 'rcoConsolidateFingerprint_',
   'rcoConsolidateDraftFingerprint_',
   'rcoDraftPayloadWindowNormalized_', 'rcoDraftWindowOnlyNormalization_', 'rcoDraftResolveConsolidateMarkers_',
   'rcoConsolidateWindowFpCompatible_', 'rcoAlignConsolidatedWindowHeader_'
