@@ -394,7 +394,9 @@ test('GAS helpers + ScriptLock draft + write projection + deleteRows + merge leg
   const src = fs.readFileSync(path.join(__dirname, '..', 'apps_script_v10.gs'), 'utf8');
   const finalAt = src.indexOf('function rcoConsolidateFinal_');
   assert.ok(finalAt >= 0, 'entrada da consolidação');
-  const finalFn = src.slice(finalAt, finalAt + 6000);
+  const finalEnd = src.indexOf('function adminRcoFinish_', finalAt);
+  assert.ok(finalEnd > finalAt, 'limite da funcao de consolidacao');
+  const finalFn = src.slice(finalAt, finalEnd);
   assert.ok(finalFn.indexOf('rcoConsolidateIsIntegralComplete_') >= 0, 'retry de pacote já integral não regrava');
   assert.ok(finalFn.indexOf("draftStatus!=='EM_RETIFICACAO'") >= 0, 'retificação não usa o atalho de pacote já integral');
   assert.ok(finalFn.indexOf('rcoSupplementalUpsertBody_') >= 0, 'escrita da consolidação passa pelo corpo otimizado');

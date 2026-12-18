@@ -114,7 +114,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
     <label><input id="adminRcoAll" type="checkbox" style="width:auto;min-height:auto"> Todas as companhias (desmarcado: unidade dos filtros superiores)</label>
     <div class="actions"><button type="button" id="adminRcoList">Listar candidatos</button><button type="button" id="adminRcoPreview" disabled>Verificar selecionados</button><button type="button" class="warn" id="adminRcoApply" disabled>Consolidar elegíveis da prévia</button></div>
     <div id="adminRcoCandidates" class="list"></div>
-    <div class="actions"><button type="button" id="adminRcoRepair">Corrigir referência de operação de outra data</button></div>
+    <div class="actions"><button type="button" id="adminRcoIncorp">Incorporar RSD deferido ao rascunho</button> <button type="button" id="adminRcoRepair">Corrigir referência de operação de outra data</button></div>
     <pre id="adminRcoOut" class="note" style="white-space:pre-wrap"></pre>
   </section>
 </main>
@@ -421,7 +421,7 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
   $('adminRcoStart').value=$('data').value;
   $('adminRcoEnd').value=$('data').value;
   function adminRcoInvalidate(){adminRcoPlans=[];$('adminRcoApply').disabled=true;}
-  function adminRcoFreeze(on){$('adminRcoCandidates').querySelectorAll('input').forEach(x=>x.disabled=on);['adminRcoStart','adminRcoEnd','adminRcoAll'].forEach(id=>$(id).disabled=on);}
+  function adminRcoFreeze(on){$('adminRcoCandidates').querySelectorAll('input').forEach(x=>x.disabled=on);['adminRcoStart','adminRcoEnd','adminRcoAll','adminRcoIncorp'].forEach(id=>$(id).disabled=on);}
   $('adminRcoList').onclick=async()=>{
     if(!session||!token())return;
     adminRcoInvalidate();adminRcoItems=[];$('adminRcoPreview').disabled=true;
@@ -465,6 +465,33 @@ button,.btn{border:0;border-radius:9px;background:var(--b2);color:#fff;padding:9
       }
     }finally{adminRcoPlans=[];$('adminRcoPreview').disabled=false;$('adminRcoList').disabled=false;adminRcoFreeze(false);}
   };
+
+  $('adminRcoIncorp').onclick=async()=>{
+    if(!session||!token())return;
+    const picks=Array.from($('adminRcoCandidates').querySelectorAll('input:checked')).map(e=>adminRcoItems[Number(e.value)]).filter(Boolean);
+    if(picks.length!==1){alert('Selecione exatamente um RCO.');return}
+    adminRcoInvalidate();adminRcoFreeze(true);for(const id of ['adminRcoIncorp','adminRcoRepair','adminRcoList','adminRcoPreview'])$(id).disabled=true;
+    const x=picks[0],q={reportId:x.reportId,data:x.data,batalhao:x.batalhao,companhia:x.companhia,autorMatricula:session.matricula},out=$('adminRcoOut');
+    const call=(data)=>CentralCloud.submitForm('admin-rco-incorporar-rsd',data,token(),{popup:false,timeout:120000,tokenKind:'comando'});
+    try{
+      out.textContent='Consultando origens deferidas...';
+      const first=(await call({...q,dryRun:true})).plan;
+      if(first.errors.length||!first.candidates.length){out.textContent=first.errors.join('; ')||'Nenhum RSD deferido ausente.';return}
+      const opts=first.candidates.map((c,i)=>(i+1)+': '+c.guarnicao+' · versao '+c.versao+' · revisao '+c.draftRevision).join('\n');
+      const choice=prompt('Selecione UM RSD para a previa da incorporacao:\n'+opts,'');if(choice===null)return;
+      const selected=first.candidates[Number(choice)-1];if(!selected)return;
+      const p=(await call({...q,rsdReportId:selected.rsdReportId,dryRun:true})).plan;
+      if(!p.eligible){out.textContent=p.errors.join('; ');return}
+      const summary=p.data+' · '+p.companhia+' · '+p.guarnicao+' · '+p.ocorrencias+' ocorrencia(s)\n'+Object.entries(p.indicadores).filter(([,v])=>v>0).map(([k,v])=>k+': '+v).join('\n');
+      out.textContent=summary;
+      const motivo=prompt('Motivo da incorporacao administrativa:','');if(!motivo||!motivo.trim())return;
+      if(!confirm('Incorporar somente este RSD deferido ao rascunho?\n'+summary+'\nO responsavel anterior e as demais guarnicoes permanecerao intactos. O PDF anterior será invalidado.'))return;
+      const r=await call({...q,rsdReportId:p.rsdReportId,dryRun:false,digest:p.digest,motivo:motivo.trim(),confirmacao:'INCORPORAR_RSD'});
+      out.textContent=r.message;
+    }catch(e){out.textContent=String(e.message||e)}
+    finally{adminRcoInvalidate();adminRcoFreeze(false);for(const id of ['adminRcoIncorp','adminRcoRepair','adminRcoList','adminRcoPreview'])$(id).disabled=false;}
+  };
+
   $('adminRcoRepair').onclick=async()=>{
     if(!session||!token())return;
     const picks=Array.from($('adminRcoCandidates').querySelectorAll('input:checked')).map(e=>adminRcoItems[Number(e.value)]).filter(Boolean);
