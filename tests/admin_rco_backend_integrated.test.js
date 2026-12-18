@@ -176,3 +176,51 @@ test('existing P3 fails closed on stale versions, unrelated linkage, incorrect o
   f=>f.db.RCO_RASCUNHOS[0].P3_CONSOLIDATE_FP='not-same'
  ]){const f=existingP3Fixture(),p=f.preview();assert.equal(p.plan.eligible,true,JSON.stringify(p.plan));mutate(f);const q=f.preview();assert.equal(q.plan.eligible,false,JSON.stringify(q.plan));assert.throws(()=>f.apply(p.plan.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);}
 });
+
+
+// New-team administrative incorporation: fixtures are entirely synthetic.
+function incorporationFixture(){
+ const f=sandbox(),d=f.db.RCO_RASCUNHOS[0],r=JSON.parse(d.PAYLOAD_JSON),u=r.unidade;
+ r.state.importedReportIds=['rsd-test'];r.state.importedRecordIds=[];r.state.rcoLinkedRecords=[];r.rcoCloudPayloads={};
+ d.PAYLOAD_JSON=JSON.stringify(r);d.PAYLOAD_HASH=f.s.hash_(d.PAYLOAD_JSON);
+ const p={schema:'pmpb-transito-servico-diario-v2',reportId:'rsd-new',unidade:u,servico:{data:'2026-01-01'},guarnicao:{nome:'BST 02',viatura:'TESTE 2',responsavel:'OUTRO',matricula:'222.222-2'},serviceId:'svc-new',segmento:1,draftRevision:4,generatedAt:'2026-01-01T12:00:00Z',producao:{abordagens:{pessoas:7},notificacoes:{'art-165':1,'demais-aits-com-abordagem':2,'total-aits':3}},alteracoes:{viatura:'TEXTO FICTICIO'},observacoes:'NOTA FICTICIA',ocorrencias:[{id:'oc-new',tipo:'TCO',numeroTco:'TCO-TESTE',descricao:'DESCRICAO FICTICIA'}],tcos:[{id:'tco-new',numeroTco:'TCO-TESTE'}],operacoes:[],arvc:[],fisco:[]};
+ const sd={REPORT_ID:p.reportId,DATA_SERVICO:'2026-01-01',BATALHAO:u.batalhao,COMPANHIA:u.companhia,GUARNICAO:'BST 02',STATUS:'DEFERIDO',SERVICE_ID:p.serviceId,SEGMENTO:1,VERSAO:2,DRAFT_REVISION:4,PAYLOAD_JSON:JSON.stringify(p),PAYLOAD_HASH:f.s.hash_(JSON.stringify(p))};
+ f.db.RSD.push(sd);
+ const req={...f.request,rsdReportId:p.reportId};
+ const refresh=()=>{sd.PAYLOAD_JSON=JSON.stringify(p);sd.PAYLOAD_HASH=f.s.hash_(sd.PAYLOAD_JSON);};
+ return Object.assign(f,{d,r,p,sd,req,refresh,ipreview:()=>f.s.adminRcoIncorporarRsd_({...req,dryRun:true}).plan,iapply:digest=>f.s.adminRcoIncorporarRsd_({...req,dryRun:false,digest,motivo:'INTERVENCAO SINTETICA',confirmacao:'INCORPORAR_RSD'})});
+}
+test('admin incorporation: add only new team, original owner, full source and audit kept, old PDF invalidated; no P3 or RSD writes',()=>{
+ const f=incorporationFixture(),before=JSON.stringify([f.db.RSD,f.db.PRODUCAO,f.db.RCO||[]]),pre=f.ipreview();
+ assert.equal(pre.eligible,true,JSON.stringify(pre));assert.equal(f.writes.length,0);
+ const ans=f.iapply(pre.digest),row=f.db.RCO_RASCUNHOS[0],r=JSON.parse(row.PAYLOAD_JSON),g=r.state.guarnicoes['bst-02'];
+ assert.equal(ans.revision,8);assert.equal(row.PDF_GERADO,'NAO');assert.equal(row.P3_CONSOLIDADO,'NAO');assert.equal(row.RESPONSAVEL_NOME,'ORIGINAL');
+ for(const k of ['cpu','observacoes','responsavelRco','consolidacaoResponsavel'])assert.deepEqual(r[k],f.r[k]);
+ assert.deepEqual(r.state.guarnicoes.a,f.r.state.guarnicoes.a);assert.equal(g.metrics['abordagens::pessoas'],7);assert.equal(g.metrics['notificacoes::total-aits'],3);assert.equal(g.ocorrencias.length,1);assert.equal(g.observacoes,'[01/01/2026] NOTA FICTICIA');
+ assert.deepEqual(r.rcoCloudPayloads['rsd-new'],f.p);assert.equal(r.rcoOrigens[1].status,'DEFERIDO');assert.equal(r.rcoOrigens[1].draftRevision,4);
+ assert.equal(JSON.stringify([f.db.RSD,f.db.PRODUCAO,f.db.RCO||[]]),before);
+ assert.equal(f.db.AUDITORIA_VERSOES[0].ACAO,'ADMIN_INCORPORACAO_RSD_SNAPSHOT');assert.deepEqual(JSON.parse(f.db.AUDITORIA_VERSOES[0].SNAPSHOT_JSON).originalPayload,f.r);
+ assert.equal(f.db.AUDITORIA_VERSOES[1].ACAO,'ADMIN_RSD_INCORPORADO_RASCUNHO');assert.equal(f.db.AUDITORIA_VERSOES[1].RESPONSAVEL_NOME,'ADMIN TESTE');assert.equal(f.locks.active,false);
+ assert.throws(()=>f.iapply(pre.digest),/PLANO_DESATUALIZADO/);
+});
+test('admin incorporation refuses changed source or RCO revision after preview, with zero writes',()=>{
+ for(const mutate of [f=>{f.p.producao.abordagens.pessoas=8;f.refresh()},f=>f.sd.STATUS='AGUARDANDO_ANALISE',f=>f.d.REVISAO++]){const f=incorporationFixture(),pre=f.ipreview();assert.equal(pre.eligible,true,JSON.stringify(pre));mutate(f);assert.throws(()=>f.iapply(pre.digest),/PLANO_DESATUALIZADO/);assert.equal(f.writes.length,0);assert.equal(f.locks.active,false);}
+});
+test('admin incorporation blocks pending passage, active lease, concurrent team, existing P3, foreign data, incomplete source',()=>{
+ for(const mutate of [f=>f.d.PASSAGEM_PENDENTE='SIM',f=>f.d.EDIT_LEASE_UNTIL='2099-01-01T00:00:00Z',f=>f.db.RSD.push({...f.sd,REPORT_ID:'rival',SERVICE_ID:'rival'}),f=>f.db.RCO=[{REPORT_ID:f.id,STATUS:'ATIVO'}],f=>{f.p.servico.data='2026-01-02';f.refresh()},f=>f.sd.PAYLOAD_HASH='wrong',f=>{f.p.draftRevision--;f.refresh()},f=>{f.r.state.guarnicoes['bst-02']={id:'bst-02',nome:'BST 02',metrics:{m:5}};f.d.PAYLOAD_JSON=JSON.stringify(f.r);f.d.PAYLOAD_HASH=f.s.hash_(f.d.PAYLOAD_JSON)}]){
+  const f=incorporationFixture();mutate(f);const p=f.ipreview();assert.equal(p.eligible,false,JSON.stringify(p));assert.equal(f.writes.length,0);
+ }
+});
+test('admin incorporation fails closed on dynamic data, overlapping record, unknown nonzero metric or divergent AIT count',()=>{
+ for(const mutate of [f=>f.p.operacoes=[{id:'op-ficticia'}],f=>f.p.fisco={ativo:true},f=>f.p.viaturas=[{id:'a'},{id:'b'}],f=>f.p.producao.abordagens.extra=1,f=>f.p.producao.notificacoes['total-aits']=99,f=>f.p.ocorrencias.push({...f.p.ocorrencias[0]}),f=>{f.r.state.importedRecordIds=['oc-new'];f.d.PAYLOAD_JSON=JSON.stringify(f.r);f.d.PAYLOAD_HASH=f.s.hash_(f.d.PAYLOAD_JSON)}]){
+  const f=incorporationFixture();mutate(f);f.refresh();const p=f.ipreview();assert.equal(p.eligible,false,JSON.stringify(p));assert.equal(f.writes.length,0);
+ }
+});
+test('imported source is accepted by integral consolidator; no PDF fabricated or premature RSD status',()=>{
+ const f=incorporationFixture(),pre=f.ipreview();assert.equal(pre.eligible,true,JSON.stringify(pre));f.iapply(pre.digest);
+ assert.equal(f.db.RSD[1].STATUS,'DEFERIDO');const c=f.preview();assert.equal(c.plan.eligible,true,JSON.stringify(c.plan));
+ const out=f.apply(c.plan.digest);assert.equal(out.encerrado,false);
+ assert.equal(f.db.RSD[1].STATUS,'INCLUIDO_RCO');assert.equal(f.db.RSD[1].RCO_REPORT_ID,f.id);
+ assert.equal(f.db.PRODUCAO.filter(x=>x.REPORT_ID===f.id).length,98);assert.equal(f.db.RCO[0].QUANTIDADE_GUARNICOES,2);
+ assert.equal(f.db.RCO_RASCUNHOS[0].PDF_GERADO,'NAO');assert.equal(f.db.RCO_RASCUNHOS[0].STATUS,'EM_ANDAMENTO');
+});
